@@ -6,7 +6,7 @@ export type Decision =
   | { action: "click"; index: number; reason: string; capture_state: boolean }
   | { action: "scroll_down" | "scroll_up" | "back" | "done"; reason: string; capture_state: boolean };
 
-export const MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 let ai: GoogleGenAI | undefined;
 const client = () => (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
 
@@ -34,6 +34,19 @@ const SCHEMA = {
   required: ["action", "reason", "capture_state"],
 };
 
+/** Thử lại khi Gemini quá tải (503) hoặc chạm giới hạn (429). */
+async function withRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (i >= tries || !/"code":\s*(503|429)|UNAVAILABLE|RESOURCE_EXHAUSTED/.test(msg)) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * 2 ** (i - 1)));
+    }
+  }
+}
+
 export async function decide(input: {
   screenshot: Buffer;
   url: string;
@@ -53,7 +66,7 @@ export async function decide(input: {
     `Phần tử bấm được:\n${list || "(không có trên màn hình này)"}`,
   ].join("\n\n");
 
-  const res = await client().models.generateContent({
+  const res = await withRetry(() => client().models.generateContent({
     model: MODEL,
     contents: [{
       role: "user",
@@ -68,7 +81,7 @@ export async function decide(input: {
       responseJsonSchema: SCHEMA,
       temperature: 0.4,
     },
-  });
+  }));
   const d = JSON.parse(res.text ?? "null") as (Decision & { index?: number }) | null;
 
   if (!d?.action) return { action: "done", reason: "AI không trả lời", capture_state: false };
