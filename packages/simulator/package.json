@@ -1,0 +1,14 @@
+{
+  "name": "@siteatlas/simulator",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.0",
+    "@siteatlas/core": "*",
+    "@siteatlas/crawler": "*",
+    "@supabase/supabase-js": "^2.45.0",
+    "playwright": "^1.48.0"
+  }
+}

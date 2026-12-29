@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createSessionClient, isAdmin } from "../../../lib/supabase-server";
+import Link from "next/link";
 import { logout } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="admin">
       <header className="bar">
         <strong>Siteatlas Admin</strong>
+        <nav className="adminnav">
+          <Link href="/admin">Tổng quan</Link>
+          <Link href="/admin/sites">Website</Link>
+          <Link href="/admin/pool">Duyệt ảnh</Link>
+        </nav>
         <span className="muted">{user!.email}</span>
         <form action={logout}><button className="btn ghost">Đăng xuất</button></form>
       </header>

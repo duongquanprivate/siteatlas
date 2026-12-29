@@ -1,10 +1,17 @@
 import type { SourceName } from "@siteatlas/core";
 
-export interface SiteRef { sourceUrl: string; url: string; title: string }
+/** Một website lấy từ nguồn (Siteinspire, Awwwards...). */
+export interface SiteRef {
+  externalId: string;   // id trên nguồn
+  sourceUrl: string;    // trang chi tiết trên nguồn
+  url: string;          // website thật
+  title: string;
+  publishedAt?: string; // ISO
+  meta?: Record<string, unknown>;
+}
 
-/** Mỗi nguồn (Awwwards, Siteinspire) cài đặt interface này. */
+/** Mỗi nguồn cài đặt interface này. list() trả website từ mới nhất đến cũ nhất. */
 export interface Source {
   name: SourceName;
-  /** Liệt kê các site, phân trang đến khi đủ `limit`. */
-  list(opts: { limit: number }): AsyncIterable<SiteRef>;
+  list(): AsyncIterable<SiteRef>;
 }

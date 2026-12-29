@@ -1,0 +1,185 @@
+// Simulator: mở Chrome thật, AI quyết định bấm vào đâu, chụp các trang và trạng thái UI vào unqualified pool.
+//
+//   npm run simulator -- --next              # website Siteinspire mới nhất chưa xử lý
+//   npm run simulator -- --site 12           # website đã có trong DB
+//   npm run simulator -- --url https://...   # website bất kỳ
+//   tuỳ chọn: --steps 80  --pages 100  --no-mobile  --headless
+import { chromium, type Page } from "playwright";
+import { createAdminClient } from "@siteatlas/core";
+import {
+  autoScroll, bareHost, captureMobile, desktopContext, dismissCookieBanner, gotoAndSettle, isCrawlable,
+  loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
+} from "@siteatlas/crawler";
+import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates } from "./overlay.js";
+import { decide } from "./brain.js";
+
+const argv = process.argv.slice(2);
+const flag = (n: string) => argv.includes(`--${n}`);
+const opt = (n: string) => { const i = argv.indexOf(`--${n}`); return i > -1 ? argv[i + 1] : undefined; };
+const num = (n: string, d: number) => { const v = Number(opt(n) ?? d); if (!Number.isInteger(v) || v < 1) throw new Error(`--${n} không hợp lệ`); return v; };
+
+if (!process.env.ANTHROPIC_API_KEY) {
+  console.error("Thiếu ANTHROPIC_API_KEY trong .env");
+  process.exit(1);
+}
+const maxSteps = num("steps", 80);
+const maxPages = num("pages", 100);
+const withMobile = !flag("no-mobile");
+const db = createAdminClient();
+
+// ---- Chọn website ----
+async function pickSite(): Promise<{ id: number; url: string; source: string }> {
+  if (opt("site")) {
+    const s = must(await db.from("sites").select("id, url, source").eq("id", Number(opt("site"))).single()) as any;
+    return s;
+  }
+  if (opt("url")) {
+    const url = normalizeUrl(opt("url")!);
+    if (!url) throw new Error("--url không hợp lệ");
+    const id = await upsertSite(db, { source: "manual", sourceUrl: url, url, title: new URL(url).hostname });
+    return { id, url, source: "manual" };
+  }
+  if (flag("next")) {
+    for await (const ref of siteinspire.list()) {
+      const ex = must(await db.from("sites").select("crawl_status").eq("source", "siteinspire")
+        .eq("external_id", ref.externalId).maybeSingle()) as { crawl_status: string } | null;
+      if (ex && ["done", "blocked"].includes(ex.crawl_status)) continue;
+      const id = await upsertSite(db, { source: "siteinspire", ...ref });
+      return { id, url: ref.url, source: "siteinspire" };
+    }
+    throw new Error("Không còn website nào chưa xử lý");
+  }
+  throw new Error("Cần --next, --site <id> hoặc --url <url>");
+}
+
+const site = await pickSite();
+console.log(`Simulator: site #${site.id} ${site.url} (tối đa ${maxSteps} bước, ${maxPages} trang)`);
+await setSiteStatus(db, site.id, "crawling");
+
+// Cửa sổ hiện cho người xem; ảnh mobile chụp ở trình duyệt ẩn riêng để không nhảy cửa sổ.
+const browser = await chromium.launch({ headless: flag("headless"), args: ["--window-size=1460,1000"] });
+const mobileBrowser = withMobile ? await chromium.launch() : undefined;
+const ctx = await desktopContext(browser);
+const mobileCtx = mobileBrowser ? await mobileContext(mobileBrowser) : undefined;
+await ctx.addInitScript(CURSOR_SCRIPT);
+
+let page: Page = await ctx.newPage();
+const mouse = new HumanMouse(page);
+// Link mở tab mới: đóng tab, mở URL đó ở tab chính nếu cùng website.
+let popupUrl: string | null = null;
+ctx.on("page", async (p) => {
+  if (p === page) return;
+  await p.waitForLoadState("domcontentloaded").catch(() => {});
+  popupUrl = p.url();
+  await p.close().catch(() => {});
+});
+
+const captured = new Set<string>();
+const history: string[] = [];
+let robots = await loadRobots(new URL(site.url).origin);
+let host = bareHost(new URL(site.url).hostname);
+let lastGood = site.url;
+let stateCount = 0;
+
+async function settle() {
+  await page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+  await page.waitForTimeout(700);
+}
+
+async function captureCurrentPage(url: string) {
+  await clearMarks(page);
+  await dismissCookieBanner(page);
+  const savedY = await page.evaluate(() => window.scrollY);
+  await autoScroll(page);
+  const desktop = await shoot(page);
+  await page.evaluate((y) => window.scrollTo(0, y), savedY);
+  const mobile = mobileCtx ? await captureMobile(mobileCtx, url) : undefined;
+  await savePage(db, site.source, site.id, { url, title: (await page.title()).trim(), depth: 0, desktop, mobile }, "simulator");
+  captured.add(url);
+  console.log(`  📸 [${captured.size}] ${url}`);
+}
+
+async function captureState(url: string, reason: string) {
+  await clearMarks(page);
+  // Trạng thái UI (menu/modal): chụp màn hình đang thấy, lưu với URL riêng để không đè ảnh trang.
+  const image = await page.screenshot({ type: "jpeg", quality: 80 });
+  const vp = page.viewportSize()!;
+  const stateUrl = `${url}#state-${++stateCount}`;
+  await savePage(db, site.source, site.id, {
+    url: stateUrl, title: `${(await page.title()).trim()} — ${reason}`.slice(0, 200), depth: 0,
+    desktop: { image, width: vp.width, height: vp.height },
+  }, "simulator");
+  console.log(`  📸 trạng thái: ${stateUrl}`);
+}
+
+try {
+  await gotoAndSettle(page, site.url);
+  const first = normalizeUrl(page.url())!;
+  host = bareHost(new URL(first).hostname); // theo chuyển hướng (vd. thêm www)
+  robots = await loadRobots(new URL(first).origin);
+  if (!robots.isAllowed(first)) {
+    console.log("robots.txt không cho phép. Dừng.");
+    await setSiteStatus(db, site.id, "blocked", "robots.txt không cho phép");
+  } else {
+    await dismissCookieBanner(page);
+
+    for (let step = 1; step <= maxSteps && captured.size < maxPages; step++) {
+      // Lạc ra ngoài website: quay lại trang hợp lệ gần nhất
+      let url = normalizeUrl(page.url()) ?? lastGood;
+      if (!isCrawlable(url, host) || !robots.isAllowed(url)) {
+        console.log(`  ↩ ra ngoài phạm vi (${url}), quay lại`);
+        await gotoAndSettle(page, lastGood);
+        url = lastGood;
+      }
+      lastGood = url;
+      if (!captured.has(url)) await captureCurrentPage(url);
+
+      const candidates = await markCandidates(page);
+      const screenshot = await page.screenshot({ type: "jpeg", quality: 70 });
+      const scroll = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+      const d = await decide({ screenshot, url, candidates, visited: [...captured], history, scroll });
+      await clearMarks(page);
+
+      const target = d.action === "click" ? candidates.find((c) => c.index === d.index) : undefined;
+      const label = target ? `click #${target.index} "${target.text}"${target.href ? ` → ${target.href}` : ""}` : d.action;
+      console.log(`[${step}/${maxSteps}] ${label} — ${d.reason}`);
+      history.push(`${url}: ${label}`);
+
+      if (d.capture_state) await captureState(url, d.reason);
+      if (d.action === "done") break;
+
+      if (d.action === "click" && target) {
+        // Chặn link ra ngoài hoặc bị robots cấm trước khi bấm
+        const href = target.href ? normalizeUrl(target.href) : null;
+        if (href && (!isCrawlable(href, host) || !robots.isAllowed(href))) {
+          history.push(`  (bị chặn: link ngoài phạm vi ${href})`);
+          continue;
+        }
+        await mouse.click(target.x, target.y);
+        await settle();
+        if (popupUrl) {
+          const p = normalizeUrl(popupUrl);
+          popupUrl = null;
+          if (p && isCrawlable(p, host) && robots.isAllowed(p)) { await gotoAndSettle(page, p); }
+        }
+      } else if (d.action === "scroll_down" || d.action === "scroll_up") {
+        await mouse.scroll(d.action === "scroll_down" ? 700 : -700);
+        await page.waitForTimeout(500);
+      } else if (d.action === "back") {
+        await page.goBack({ timeout: 15_000 }).catch(() => {});
+        await settle();
+      }
+      await page.waitForTimeout(800);
+    }
+    await setSiteStatus(db, site.id, "done");
+  }
+  console.log(`\nXong: ${captured.size} trang, ${stateCount} trạng thái UI vào unqualified pool.`);
+} catch (e) {
+  console.error("Lỗi:", (e as Error).message);
+  await setSiteStatus(db, site.id, "failed", (e as Error).message);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  await mobileBrowser?.close();
+}

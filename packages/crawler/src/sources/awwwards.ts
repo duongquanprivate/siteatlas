@@ -1,7 +1,7 @@
 import type { Source } from "../types.js";
 
-// TODO: parse danh sách Sites of the Day / Honorable Mentions. Kiểm tra robots.txt và ToS trước.
+// TODO: Awwwards. Kiểm tra robots.txt/ToS và kênh chính thức trước khi làm.
 export const awwwards: Source = {
   name: "awwwards",
-  async *list(_opts) { /* TODO */ },
+  async *list() { /* TODO */ },
 };
