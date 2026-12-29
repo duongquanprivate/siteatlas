@@ -1,10 +1,10 @@
-import { supabase, imageUrl } from "../lib/supabase";
+import { getSupabase, imageUrl } from "../lib/supabase";
 
 export const dynamic = "force-dynamic";
 
 // TODO: bộ lọc tag, tìm kiếm, trang chi tiết /sites/[id], phân trang.
 export default async function Home() {
-  const { data } = await supabase.rpc("search_designs", { lim: 24 });
+  const { data } = await getSupabase().rpc("search_designs", { lim: 24 });
   return (
     <main style={{ padding: 24, display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))" }}>
       {(data ?? []).map((d: any) => (

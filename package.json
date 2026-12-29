@@ -4,10 +4,11 @@
   "type": "module",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && npm run build -w @siteatlas/web",
     "crawl": "tsx --env-file=.env packages/crawler/src/cli.ts",
     "tag": "tsx --env-file=.env packages/tagger/src/cli.ts",
     "mcp": "tsx --env-file=.env packages/mcp-server/src/index.ts",
+    "start": "npm run start -w @siteatlas/web",
     "web:dev": "npm run dev -w @siteatlas/web",
     "web:build": "npm run build -w @siteatlas/web"
   },

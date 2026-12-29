@@ -1,6 +1,14 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+// Đọc biến lúc chạy (server component), nên build không cần có biến.
 // Web chỉ dùng anon key. Không bao giờ đưa service role key vào web.
-export const supabase = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
-export const imageUrl = (path: string) => `${url}/storage/v1/object/public/screenshots/${path}`;
+const baseUrl = () => process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL!;
+
+let client: SupabaseClient | undefined;
+export function getSupabase(): SupabaseClient {
+  return (client ??= createClient(
+    baseUrl(),
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY!,
+  ));
+}
+export const imageUrl = (path: string) => `${baseUrl()}/storage/v1/object/public/screenshots/${path}`;

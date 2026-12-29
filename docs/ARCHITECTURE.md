@@ -20,8 +20,7 @@ tagger  ──┼─> Supabase (Postgres + Storage)
 Crawler và tagger chạy trên máy bạn hoặc CI, không chạy trên hosting web.
 
 ## Triển khai web
-`npm run web:build`, sau đó upload `apps/web/.next/standalone` (kèm `.next/static` và `public`) và chạy `node apps/web/server.js`.
-Đặt `NEXT_PUBLIC_SUPABASE_URL` và `NEXT_PUBLIC_SUPABASE_ANON_KEY` làm biến môi trường lúc build.
+`npm run build` rồi `npm start` (Hostinger tự chạy hai lệnh này khi deploy từ Git).
 
 ## Việc chi tiết còn lại
 1. Parser từng nguồn (kiểm tra robots.txt/ToS, rate limit)
