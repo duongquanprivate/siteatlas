@@ -1,0 +1,8 @@
+{
+  "name": "@siteatlas/tagger",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {"@siteatlas/core":"*","@anthropic-ai/sdk":"^0.32.0"}
+}

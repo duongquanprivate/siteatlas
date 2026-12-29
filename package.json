@@ -1,0 +1,15 @@
+{
+  "name": "siteatlas",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "build": "tsc -b",
+    "crawl": "tsx --env-file=.env packages/crawler/src/cli.ts",
+    "tag": "tsx --env-file=.env packages/tagger/src/cli.ts",
+    "mcp": "tsx --env-file=.env packages/mcp-server/src/index.ts",
+    "web:dev": "npm run dev -w @siteatlas/web",
+    "web:build": "npm run build -w @siteatlas/web"
+  },
+  "devDependencies": { "tsx": "^4.19.0", "typescript": "^5.6.0", "@types/node": "^22.0.0" }
+}

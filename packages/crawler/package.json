@@ -1,0 +1,8 @@
+{
+  "name": "@siteatlas/crawler",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {"@siteatlas/core":"*","playwright":"^1.48.0","cheerio":"^1.0.0"}
+}
