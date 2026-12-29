@@ -1,16 +1,17 @@
-// AI quyết định bước tiếp theo dựa trên ảnh màn hình đã đánh số.
-import Anthropic from "@anthropic-ai/sdk";
+// AI (Gemini) quyết định bước tiếp theo dựa trên ảnh màn hình đã đánh số.
+import { GoogleGenAI } from "@google/genai";
 import type { Candidate } from "./overlay.js";
 
 export type Decision =
   | { action: "click"; index: number; reason: string; capture_state: boolean }
   | { action: "scroll_down" | "scroll_up" | "back" | "done"; reason: string; capture_state: boolean };
 
-const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
-const client = new Anthropic(); // đọc ANTHROPIC_API_KEY
+export const MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+let ai: GoogleGenAI | undefined;
+const client = () => (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
 
 const SYSTEM = `Bạn điều khiển một trình duyệt để khám phá giao diện một website, giống một UI designer đi tham khảo.
-Mục tiêu: tìm càng nhiều TRANG và TRẠNG THÁI UI khác nhau càng tốt (trang con, menu mở, modal, tab, dropdown, carousel, hover state).
+Mục tiêu: tìm càng nhiều TRANG và TRẠNG THÁI UI khác nhau càng tốt (trang con, menu mở, modal, tab, dropdown, carousel).
 Quy tắc:
 - Ưu tiên link nội bộ CHƯA ghé thăm, và các loại trang mới (about, pricing, product, case study, contact...).
 - Không chọn link ra domain khác, đăng nhập, đăng ký, giỏ hàng, thanh toán, tải file, mạng xã hội, mailto/tel.
@@ -19,21 +20,18 @@ Quy tắc:
 - capture_state = true khi màn hình hiện tại đang hiển thị trạng thái UI đáng lưu mà ảnh chụp trang bình thường không có
   (menu/modal/dropdown đang mở, tab khác được chọn). Trang vừa tải bình thường thì false (đã tự chụp).
 - Chọn "done" khi không còn gì mới đáng khám phá.
-Ô hồng có số là phần tử bấm được. Trả lời bằng tool decide. reason viết ngắn bằng tiếng Việt.`;
+Ô hồng có số là phần tử bấm được. index là số trên ô hồng (bắt buộc khi action = "click").
+reason viết ngắn bằng tiếng Việt.`;
 
-const tool: Anthropic.Tool = {
-  name: "decide",
-  description: "Chọn hành động tiếp theo",
-  input_schema: {
-    type: "object",
-    properties: {
-      action: { type: "string", enum: ["click", "scroll_down", "scroll_up", "back", "done"] },
-      index: { type: "integer", description: "Số trên ô hồng, bắt buộc khi action = click" },
-      reason: { type: "string" },
-      capture_state: { type: "boolean" },
-    },
-    required: ["action", "reason", "capture_state"],
+const SCHEMA = {
+  type: "object",
+  properties: {
+    action: { type: "string", enum: ["click", "scroll_down", "scroll_up", "back", "done"] },
+    index: { type: "integer" },
+    reason: { type: "string" },
+    capture_state: { type: "boolean" },
   },
+  required: ["action", "reason", "capture_state"],
 };
 
 export async function decide(input: {
@@ -55,23 +53,25 @@ export async function decide(input: {
     `Phần tử bấm được:\n${list || "(không có trên màn hình này)"}`,
   ].join("\n\n");
 
-  const res = await client.messages.create({
+  const res = await client().models.generateContent({
     model: MODEL,
-    max_tokens: 400,
-    system: SYSTEM,
-    tools: [tool],
-    tool_choice: { type: "tool", name: "decide" },
-    messages: [{
+    contents: [{
       role: "user",
-      content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: input.screenshot.toString("base64") } },
-        { type: "text", text },
+      parts: [
+        { inlineData: { mimeType: "image/jpeg", data: input.screenshot.toString("base64") } },
+        { text },
       ],
     }],
+    config: {
+      systemInstruction: SYSTEM,
+      responseMimeType: "application/json",
+      responseJsonSchema: SCHEMA,
+      temperature: 0.4,
+    },
   });
-  const use = res.content.find((b) => b.type === "tool_use");
-  const d = (use as Anthropic.ToolUseBlock | undefined)?.input as Decision & { index?: number } | undefined;
-  if (!d) return { action: "done", reason: "AI không trả lời", capture_state: false };
+  const d = JSON.parse(res.text ?? "null") as (Decision & { index?: number }) | null;
+
+  if (!d?.action) return { action: "done", reason: "AI không trả lời", capture_state: false };
   if (d.action === "click" && !input.candidates.some((c) => c.index === d.index)) {
     return { action: "scroll_down", reason: `AI chọn số không tồn tại (${d.index})`, capture_state: false };
   }

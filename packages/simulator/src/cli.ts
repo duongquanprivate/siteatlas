@@ -11,15 +11,15 @@ import {
   loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
 } from "@siteatlas/crawler";
 import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates } from "./overlay.js";
-import { decide } from "./brain.js";
+import { decide, MODEL, type Decision } from "./brain.js";
 
 const argv = process.argv.slice(2);
 const flag = (n: string) => argv.includes(`--${n}`);
 const opt = (n: string) => { const i = argv.indexOf(`--${n}`); return i > -1 ? argv[i + 1] : undefined; };
 const num = (n: string, d: number) => { const v = Number(opt(n) ?? d); if (!Number.isInteger(v) || v < 1) throw new Error(`--${n} không hợp lệ`); return v; };
 
-if (!process.env.ANTHROPIC_API_KEY) {
-  console.error("Thiếu ANTHROPIC_API_KEY trong .env");
+if (!process.env.GEMINI_API_KEY) {
+  console.error("Thiếu GEMINI_API_KEY trong .env (lấy tại https://aistudio.google.com/apikey)");
   process.exit(1);
 }
 const maxSteps = num("steps", 80);
@@ -53,7 +53,7 @@ async function pickSite(): Promise<{ id: number; url: string; source: string }> 
 }
 
 const site = await pickSite();
-console.log(`Simulator: site #${site.id} ${site.url} (tối đa ${maxSteps} bước, ${maxPages} trang)`);
+console.log(`Simulator: site #${site.id} ${site.url} (tối đa ${maxSteps} bước, ${maxPages} trang, AI: ${MODEL})`);
 await setSiteStatus(db, site.id, "crawling");
 
 // Cửa sổ hiện cho người xem; ảnh mobile chụp ở trình duyệt ẩn riêng để không nhảy cửa sổ.
@@ -80,6 +80,7 @@ let robots = await loadRobots(new URL(site.url).origin);
 let host = bareHost(new URL(site.url).hostname);
 let lastGood = site.url;
 let stateCount = 0;
+let aiErrors = 0;
 
 async function settle() {
   await page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
@@ -138,7 +139,17 @@ try {
       const candidates = await markCandidates(page);
       const screenshot = await page.screenshot({ type: "jpeg", quality: 70 });
       const scroll = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
-      const d = await decide({ screenshot, url, candidates, visited: [...captured], history, scroll });
+      let d: Decision;
+      try {
+        d = await decide({ screenshot, url, candidates, visited: [...captured], history, scroll });
+        aiErrors = 0;
+      } catch (e) {
+        await clearMarks(page);
+        console.log(`[${step}/${maxSteps}] lỗi Gemini: ${(e as Error).message.slice(0, 200)}`);
+        if (++aiErrors >= 3) throw new Error("Gemini lỗi 3 lần liên tiếp, dừng simulator");
+        await page.waitForTimeout(3000);
+        continue;
+      }
       await clearMarks(page);
 
       const target = d.action === "click" ? candidates.find((c) => c.index === d.index) : undefined;

@@ -5,3 +5,7 @@ dist
 .env
 .DS_Store
 data/
+
+# Build output không được nằm trong src
+packages/*/src/**/*.js
+packages/*/src/**/*.d.ts
