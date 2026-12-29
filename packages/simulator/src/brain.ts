@@ -16,7 +16,9 @@ Quy tắc:
 - Ưu tiên link nội bộ CHƯA ghé thăm, và các loại trang mới (about, pricing, product, case study, contact...).
 - Không chọn link ra domain khác, đăng nhập, đăng ký, giỏ hàng, thanh toán, tải file, mạng xã hội, mailto/tel.
 - Không lặp lại cùng một loại trang nhiều lần (vd. 10 bài blog).
-- Cuộn xuống khi phần dưới trang có thể còn link hoặc section chưa thấy.
+- Bạn CHỈ thấy phần màn hình hiện tại. Trang mới vào: nếu "Còn chưa xem bên dưới" > 0 thì cuộn xuống từng màn hình
+  cho tới cuối trang (để thấy hết các section, link, footer) rồi mới rời trang. Không cuộn khi đã ở cuối trang
+  hoặc khi "Các bước gần đây" báo không cuộn được.
 - capture_after = true khi cú bấm sẽ MỞ một trạng thái UI trên cùng trang (menu, modal, dropdown, tab, accordion,
   panel). Hệ thống sẽ chụp màn hình SAU khi bấm. Bấm link sang trang khác thì false (trang mới tự được chụp).
 - Không bấm lại một nút đã mở trạng thái trước đó (xem "Các bước gần đây"), trừ khi cần đóng nó để tiếp tục.
@@ -54,14 +56,16 @@ export async function decide(input: {
   candidates: Candidate[];
   visited: string[];
   history: string[];
-  scroll: { y: number; max: number };
+  scroll: { y: number; max: number; target: string };
 }): Promise<Decision> {
   const list = input.candidates
     .map((c) => `${c.index}. <${c.tag}${c.role ? ` role=${c.role}` : ""}> "${c.text}"${c.href ? ` → ${c.href}` : ""}`)
     .join("\n");
   const text = [
     `URL hiện tại: ${input.url}`,
-    `Vị trí cuộn: ${Math.round(input.scroll.y)}/${Math.round(input.scroll.max)}px`,
+    input.scroll.target === "none"
+      ? "Trang này không cuộn dọc được."
+      : `Vị trí cuộn: ${Math.round(input.scroll.y)}/${Math.round(input.scroll.max)}px. Còn chưa xem bên dưới: ${Math.max(0, Math.round(input.scroll.max - input.scroll.y))}px`,
     `Đã ghé (${input.visited.length}):\n${input.visited.slice(-40).join("\n")}`,
     `Các bước gần đây:\n${input.history.slice(-8).join("\n") || "(chưa có)"}`,
     `Phần tử bấm được:\n${list || "(không có trên màn hình này)"}`,

@@ -67,4 +67,10 @@ a.card.stat:hover { border-color: #bbb; }
 .review { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
 .review select, .filters select { padding:5px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; background:#fff; }
 .review .btns { display:flex; gap:6px; flex-wrap:wrap; }
-.shot.pool-rejected { opacity:.6; }
+.shot.pool-rejected { opacity:.55; }
+.shot.pool-qualified { border-color:#9fd3ad; }
+.review.busy { opacity:.7; }
+.btn:disabled { cursor: wait; }
+.msg { margin:2px 0 0; font-size:12px; }
+.msg.ok { color:#1e6b34; }
+.msg.err { color:var(--err); }

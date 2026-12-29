@@ -119,10 +119,68 @@ export class HumanMouse {
     await this.page.mouse.up();
   }
 
-  async scroll(dy: number) {
-    for (let i = 0; i < 8; i++) {
-      await this.page.mouse.wheel(0, dy / 8);
-      await this.page.waitForTimeout(40);
+  /**
+   * Cuộn như người dùng: con lăn chuột từ từ. Nếu trang không nhúc nhích thì thử cuộn khung bên trong
+   * (trang dùng div overflow), rồi tới phím PageDown/PageUp. Trả vị trí sau khi cuộn.
+   */
+  async scroll(direction: 1 | -1): Promise<ScrollInfo & { moved: boolean }> {
+    const before = await scrollInfo(this.page);
+    const vh = this.page.viewportSize()!.height;
+    const total = vh * 0.85 * direction;
+    // Đưa chuột vào vùng cuộn được trước khi lăn
+    if (before.box) await this.moveTo(before.box.x, before.box.y);
+    const steps = 14;
+    for (let i = 0; i < steps; i++) {
+      await this.page.mouse.wheel(0, total / steps);
+      await this.page.waitForTimeout(35);
     }
+    await this.page.waitForTimeout(600);
+    let after = await scrollInfo(this.page);
+
+    if (Math.abs(after.y - before.y) < 5 && after.target === "container") {
+      await this.page.evaluate((dy) => {
+        const el = (window as any).__saScroller as Element | undefined;
+        el?.scrollBy({ top: dy, behavior: "smooth" });
+      }, total);
+      await this.page.waitForTimeout(700);
+      after = await scrollInfo(this.page);
+    }
+    if (Math.abs(after.y - before.y) < 5) {
+      await this.page.keyboard.press(direction > 0 ? "PageDown" : "PageUp");
+      await this.page.waitForTimeout(700);
+      after = await scrollInfo(this.page);
+    }
+    return { ...after, moved: Math.abs(after.y - before.y) >= 5 };
   }
+}
+
+export interface ScrollInfo {
+  target: "window" | "container" | "none";
+  y: number;   // đã cuộn bao nhiêu px
+  max: number; // tối đa cuộn được
+  box?: { x: number; y: number }; // tâm vùng cuộn (để đặt chuột)
+}
+
+/** Vị trí cuộn của trang, hoặc của khung cuộn lớn nhất nếu trang không tự cuộn. */
+export function scrollInfo(page: Page): Promise<ScrollInfo> {
+  return page.evaluate(() => {
+    const docMax = document.documentElement.scrollHeight - innerHeight;
+    if (docMax > 20) return { target: "window" as const, y: scrollY, max: docMax, box: { x: innerWidth / 2, y: innerHeight / 2 } };
+    let best: Element | null = null;
+    let bestArea = 0;
+    for (const el of Array.from(document.querySelectorAll("body *"))) {
+      if (el.scrollHeight <= el.clientHeight + 20) continue;
+      if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+      const r = el.getBoundingClientRect();
+      const area = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      if (area > bestArea) { best = el; bestArea = area; }
+    }
+    (window as any).__saScroller = best ?? undefined;
+    if (!best || bestArea < innerWidth * innerHeight * 0.2) return { target: "none" as const, y: 0, max: 0 };
+    const r = best.getBoundingClientRect();
+    return {
+      target: "container" as const, y: best.scrollTop, max: best.scrollHeight - best.clientHeight,
+      box: { x: Math.max(r.left, 0) + Math.min(r.width, innerWidth) / 2, y: Math.max(r.top, 0) + Math.min(r.height, innerHeight) / 2 },
+    };
+  });
 }

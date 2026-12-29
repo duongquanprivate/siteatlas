@@ -11,7 +11,7 @@ import {
   loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
   dhash, distance, fromHex, toHex, SAME_THRESHOLD, DESKTOP,
 } from "@siteatlas/crawler";
-import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates, setCursorVisible } from "./overlay.js";
+import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates, scrollInfo, setCursorVisible } from "./overlay.js";
 import { decide, MODEL, type Decision } from "./brain.js";
 
 const argv = process.argv.slice(2);
@@ -189,7 +189,7 @@ try {
       const before = await dhash(await cleanShot()); // màn hình trước khi bấm, chưa có nhãn số
       const candidates = await markCandidates(page);
       const screenshot = await page.screenshot({ type: "jpeg", quality: 70 });
-      const scroll = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+      const scroll = await scrollInfo(page);
       let d: Decision;
       try {
         d = await decide({ screenshot, url, candidates, visited: [...captured], history, scroll });
@@ -233,8 +233,12 @@ try {
           if (p && isCrawlable(p, host) && robots.isAllowed(p)) { await gotoAndSettle(page, p); }
         }
       } else if (d.action === "scroll_down" || d.action === "scroll_up") {
-        await mouse.scroll(d.action === "scroll_down" ? 700 : -700);
-        await page.waitForTimeout(500);
+        const r = await mouse.scroll(d.action === "scroll_down" ? 1 : -1);
+        const note = r.moved
+          ? `  → đã cuộn tới ${Math.round(r.y)}/${Math.round(r.max)}px`
+          : `  → KHÔNG cuộn được (${r.target === "none" ? "trang không cuộn" : d.action === "scroll_down" ? "đã ở cuối" : "đã ở đầu"})`;
+        console.log(note);
+        history.push(note);
       } else if (d.action === "back") {
         await page.goBack({ timeout: 15_000 }).catch(() => {});
         await settle();
