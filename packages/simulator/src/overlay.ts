@@ -78,6 +78,13 @@ export async function markCandidates(page: Page, limit = 60): Promise<Candidate[
   }, limit);
 }
 
+/** Ẩn/hiện con trỏ giả để không lọt vào ảnh chụp. */
+export const setCursorVisible = (page: Page, visible: boolean) =>
+  page.evaluate((v) => {
+    const c = document.getElementById("__sa_cursor");
+    if (c) c.style.display = v ? "" : "none";
+  }, visible).catch(() => {});
+
 export const clearMarks = (page: Page) => page.evaluate(() => document.getElementById("__sa_marks")?.remove()).catch(() => {});
 
 /** Di chuột theo đường cong như người thật rồi bấm. */

@@ -3,8 +3,8 @@ import { GoogleGenAI } from "@google/genai";
 import type { Candidate } from "./overlay.js";
 
 export type Decision =
-  | { action: "click"; index: number; reason: string; capture_state: boolean }
-  | { action: "scroll_down" | "scroll_up" | "back" | "done"; reason: string; capture_state: boolean };
+  | { action: "click"; index: number; reason: string; capture_after: boolean }
+  | { action: "scroll_down" | "scroll_up" | "back" | "done"; reason: string; capture_after: boolean };
 
 export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 let ai: GoogleGenAI | undefined;
@@ -17,8 +17,9 @@ Quy tắc:
 - Không chọn link ra domain khác, đăng nhập, đăng ký, giỏ hàng, thanh toán, tải file, mạng xã hội, mailto/tel.
 - Không lặp lại cùng một loại trang nhiều lần (vd. 10 bài blog).
 - Cuộn xuống khi phần dưới trang có thể còn link hoặc section chưa thấy.
-- capture_state = true khi màn hình hiện tại đang hiển thị trạng thái UI đáng lưu mà ảnh chụp trang bình thường không có
-  (menu/modal/dropdown đang mở, tab khác được chọn). Trang vừa tải bình thường thì false (đã tự chụp).
+- capture_after = true khi cú bấm sẽ MỞ một trạng thái UI trên cùng trang (menu, modal, dropdown, tab, accordion,
+  panel). Hệ thống sẽ chụp màn hình SAU khi bấm. Bấm link sang trang khác thì false (trang mới tự được chụp).
+- Không bấm lại một nút đã mở trạng thái trước đó (xem "Các bước gần đây"), trừ khi cần đóng nó để tiếp tục.
 - Chọn "done" khi không còn gì mới đáng khám phá.
 Ô hồng có số là phần tử bấm được. index là số trên ô hồng (bắt buộc khi action = "click").
 reason viết ngắn bằng tiếng Việt.`;
@@ -29,9 +30,9 @@ const SCHEMA = {
     action: { type: "string", enum: ["click", "scroll_down", "scroll_up", "back", "done"] },
     index: { type: "integer" },
     reason: { type: "string" },
-    capture_state: { type: "boolean" },
+    capture_after: { type: "boolean" },
   },
-  required: ["action", "reason", "capture_state"],
+  required: ["action", "reason", "capture_after"],
 };
 
 /** Thử lại khi Gemini quá tải (503) hoặc chạm giới hạn (429). */
@@ -84,9 +85,9 @@ export async function decide(input: {
   }));
   const d = JSON.parse(res.text ?? "null") as (Decision & { index?: number }) | null;
 
-  if (!d?.action) return { action: "done", reason: "AI không trả lời", capture_state: false };
+  if (!d?.action) return { action: "done", reason: "AI không trả lời", capture_after: false };
   if (d.action === "click" && !input.candidates.some((c) => c.index === d.index)) {
-    return { action: "scroll_down", reason: `AI chọn số không tồn tại (${d.index})`, capture_state: false };
+    return { action: "scroll_down", reason: `AI chọn số không tồn tại (${d.index})`, capture_after: false };
   }
   return d;
 }

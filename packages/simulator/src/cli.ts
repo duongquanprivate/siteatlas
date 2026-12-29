@@ -10,7 +10,7 @@ import {
   autoScroll, bareHost, captureMobile, desktopContext, dismissCookieBanner, gotoAndSettle, isCrawlable,
   loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
 } from "@siteatlas/crawler";
-import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates } from "./overlay.js";
+import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates, setCursorVisible } from "./overlay.js";
 import { decide, MODEL, type Decision } from "./brain.js";
 
 const argv = process.argv.slice(2);
@@ -79,7 +79,11 @@ const history: string[] = [];
 let robots = await loadRobots(new URL(site.url).origin);
 let host = bareHost(new URL(site.url).hostname);
 let lastGood = site.url;
-let stateCount = 0;
+// Đếm tiếp từ số trạng thái đã có để lần chạy sau không ghi đè ảnh lần trước
+const { count: prevStates } = await db.from("pages").select("*", { count: "exact", head: true })
+  .eq("site_id", site.id).like("url", "%#state-%");
+let stateCount = prevStates ?? 0;
+const statesAtStart = stateCount;
 let aiErrors = 0;
 
 async function settle() {
@@ -90,11 +94,13 @@ async function settle() {
 
 async function captureCurrentPage(url: string) {
   await clearMarks(page);
+  await setCursorVisible(page, false);
   await dismissCookieBanner(page);
   const savedY = await page.evaluate(() => window.scrollY);
   await autoScroll(page);
   const desktop = await shoot(page);
   await page.evaluate((y) => window.scrollTo(0, y), savedY);
+  await setCursorVisible(page, true);
   const mobile = mobileCtx ? await captureMobile(mobileCtx, url) : undefined;
   await savePage(db, site.source, site.id, { url, title: (await page.title()).trim(), depth: 0, desktop, mobile }, "simulator");
   captured.add(url);
@@ -103,8 +109,10 @@ async function captureCurrentPage(url: string) {
 
 async function captureState(url: string, reason: string) {
   await clearMarks(page);
+  await setCursorVisible(page, false);
   // Trạng thái UI (menu/modal): chụp màn hình đang thấy, lưu với URL riêng để không đè ảnh trang.
   const image = await page.screenshot({ type: "jpeg", quality: 80 });
+  await setCursorVisible(page, true);
   const vp = page.viewportSize()!;
   const stateUrl = `${url}#state-${++stateCount}`;
   await savePage(db, site.source, site.id, {
@@ -157,7 +165,6 @@ try {
       console.log(`[${step}/${maxSteps}] ${label} — ${d.reason}`);
       history.push(`${url}: ${label}`);
 
-      if (d.capture_state) await captureState(url, d.reason);
       if (d.action === "done") break;
 
       if (d.action === "click" && target) {
@@ -169,6 +176,8 @@ try {
         }
         await mouse.click(target.x, target.y);
         await settle();
+        const after = normalizeUrl(page.url());
+        if (d.capture_after && after === url && !popupUrl) await captureState(url, `${target.text || "trạng thái"}: ${d.reason}`);
         if (popupUrl) {
           const p = normalizeUrl(popupUrl);
           popupUrl = null;
@@ -185,7 +194,7 @@ try {
     }
     await setSiteStatus(db, site.id, "done");
   }
-  console.log(`\nXong: ${captured.size} trang, ${stateCount} trạng thái UI vào unqualified pool.`);
+  console.log(`\nXong: ${captured.size} trang, ${stateCount - statesAtStart} trạng thái UI vào unqualified pool.`);
 } catch (e) {
   console.error("Lỗi:", (e as Error).message);
   await setSiteStatus(db, site.id, "failed", (e as Error).message);
