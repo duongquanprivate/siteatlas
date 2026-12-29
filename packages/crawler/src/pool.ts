@@ -2,6 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SCREENSHOT_BUCKET } from "@siteatlas/core";
 import type { CapturedPage } from "./capture.js";
+import { DESKTOP } from "./capture.js";
+import { dhash, toHex } from "./similar.js";
 
 export function must<T>(r: { data: T; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message);
@@ -42,6 +44,7 @@ export async function setSiteStatus(db: SupabaseClient, siteId: number, status: 
  */
 export async function savePage(
   db: SupabaseClient, source: string, siteId: number, p: CapturedPage, foundBy: "crawler" | "simulator" = "crawler",
+  phash?: string, // hash màn hình đầu (hex); không truyền thì tự tính
 ): Promise<number> {
   const existing = must(
     await db.from("pages").select("id, pool").eq("site_id", siteId).eq("url", p.url).maybeSingle(),
@@ -68,6 +71,7 @@ export async function savePage(
     mobile_path: p.mobile ? `${base}-mobile.jpg` : null,
     mobile_height: p.mobile?.height ?? null,
     captured_at: new Date().toISOString(),
+    phash: phash ?? toHex(await dhash(p.desktop.image, DESKTOP.height)),
   }).eq("id", id));
   return id;
 }

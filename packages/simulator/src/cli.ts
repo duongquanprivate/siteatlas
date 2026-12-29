@@ -5,10 +5,11 @@
 //   npm run simulator -- --url https://...   # website bất kỳ
 //   tuỳ chọn: --steps 80  --pages 100  --no-mobile  --headless
 import { chromium, type Page } from "playwright";
-import { createAdminClient } from "@siteatlas/core";
+import { createAdminClient, SCREENSHOT_BUCKET } from "@siteatlas/core";
 import {
   autoScroll, bareHost, captureMobile, desktopContext, dismissCookieBanner, gotoAndSettle, isCrawlable,
   loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
+  dhash, distance, fromHex, toHex, SAME_THRESHOLD, DESKTOP,
 } from "@siteatlas/crawler";
 import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates, setCursorVisible } from "./overlay.js";
 import { decide, MODEL, type Decision } from "./brain.js";
@@ -86,6 +87,32 @@ let stateCount = prevStates ?? 0;
 const statesAtStart = stateCount;
 let aiErrors = 0;
 
+// ---- Lọc ảnh trùng ----
+const MAX_STATES_PER_PAGE = 5;
+const statesPerPage = new Map<string, number>();
+/** Hash các màn hình đã lưu của website này (cả lần chạy trước). */
+const known: Uint8Array[] = [];
+{
+  const rows = must(await db.from("pages").select("id, url, phash, screenshot_path").eq("site_id", site.id)) as
+    { id: number; url: string; phash: string | null; screenshot_path: string | null }[];
+  for (const r of rows) {
+    let hex = r.phash;
+    if (!hex && r.screenshot_path) {
+      // Ảnh cũ chưa có hash: tải về tính một lần rồi lưu lại
+      const { data } = await db.storage.from(SCREENSHOT_BUCKET).download(r.screenshot_path);
+      if (data) {
+        hex = toHex(await dhash(Buffer.from(await data.arrayBuffer()), DESKTOP.height));
+        await db.from("pages").update({ phash: hex }).eq("id", r.id);
+      }
+    }
+    if (hex) known.push(fromHex(hex));
+    const m = r.url.match(/^(.*)#state-\d+$/);
+    if (m) statesPerPage.set(m[1], (statesPerPage.get(m[1]) ?? 0) + 1);
+  }
+  console.log(`  ${known.length} ảnh đã có của website này dùng để lọc trùng`);
+}
+const isKnown = (h: Uint8Array) => known.some((k) => distance(k, h) < SAME_THRESHOLD);
+
 async function settle() {
   await page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
@@ -102,24 +129,39 @@ async function captureCurrentPage(url: string) {
   await page.evaluate((y) => window.scrollTo(0, y), savedY);
   await setCursorVisible(page, true);
   const mobile = mobileCtx ? await captureMobile(mobileCtx, url) : undefined;
-  await savePage(db, site.source, site.id, { url, title: (await page.title()).trim(), depth: 0, desktop, mobile }, "simulator");
+  const h = await dhash(desktop.image, DESKTOP.height);
+  await savePage(db, site.source, site.id, { url, title: (await page.title()).trim(), depth: 0, desktop, mobile }, "simulator", toHex(h));
+  known.push(h);
   captured.add(url);
   console.log(`  📸 [${captured.size}] ${url}`);
 }
 
-async function captureState(url: string, reason: string) {
-  await clearMarks(page);
+async function cleanShot() {
   await setCursorVisible(page, false);
-  // Trạng thái UI (menu/modal): chụp màn hình đang thấy, lưu với URL riêng để không đè ảnh trang.
   const image = await page.screenshot({ type: "jpeg", quality: 80 });
   await setCursorVisible(page, true);
+  return image;
+}
+
+/** Lưu trạng thái UI nếu màn hình thật sự đổi và chưa có ảnh giống. Trả lý do nếu bỏ qua. */
+async function captureState(url: string, reason: string, before: Uint8Array): Promise<string | null> {
+  await clearMarks(page);
+  if ((statesPerPage.get(url) ?? 0) >= MAX_STATES_PER_PAGE) return `đã đủ ${MAX_STATES_PER_PAGE} trạng thái cho trang này`;
+  const image = await cleanShot();
+  const h = await dhash(image);
+  if (distance(h, before) < SAME_THRESHOLD) return "màn hình gần như không đổi sau khi bấm";
+  if (isKnown(h)) return "trùng với ảnh đã lưu";
+
   const vp = page.viewportSize()!;
   const stateUrl = `${url}#state-${++stateCount}`;
   await savePage(db, site.source, site.id, {
     url: stateUrl, title: `${(await page.title()).trim()} — ${reason}`.slice(0, 200), depth: 0,
     desktop: { image, width: vp.width, height: vp.height },
-  }, "simulator");
+  }, "simulator", toHex(h));
+  known.push(h);
+  statesPerPage.set(url, (statesPerPage.get(url) ?? 0) + 1);
   console.log(`  📸 trạng thái: ${stateUrl}`);
+  return null;
 }
 
 try {
@@ -144,6 +186,7 @@ try {
       lastGood = url;
       if (!captured.has(url)) await captureCurrentPage(url);
 
+      const before = await dhash(await cleanShot()); // màn hình trước khi bấm, chưa có nhãn số
       const candidates = await markCandidates(page);
       const screenshot = await page.screenshot({ type: "jpeg", quality: 70 });
       const scroll = await page.evaluate(() => ({ y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
@@ -177,7 +220,13 @@ try {
         await mouse.click(target.x, target.y);
         await settle();
         const after = normalizeUrl(page.url());
-        if (d.capture_after && after === url && !popupUrl) await captureState(url, `${target.text || "trạng thái"}: ${d.reason}`);
+        if (d.capture_after && after === url && !popupUrl) {
+          const skipped = await captureState(url, `${target.text || "trạng thái"}: ${d.reason}`, before);
+          if (skipped) {
+            console.log(`  ⏭  không lưu: ${skipped}`);
+            history.push(`  (không lưu: ${skipped}. Đừng bấm lại nút này)`);
+          }
+        }
         if (popupUrl) {
           const p = normalizeUrl(popupUrl);
           popupUrl = null;
