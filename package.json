@@ -7,11 +7,11 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "tsc -b && npm run build -w @siteatlas/web",
+    "build": "tsc -b && npm run build -w @siteatlas/web && node scripts/postbuild.mjs",
     "crawl": "tsx --env-file=.env packages/crawler/src/cli.ts",
     "tag": "tsx --env-file=.env packages/tagger/src/cli.ts",
     "mcp": "tsx --env-file=.env packages/mcp-server/src/index.ts",
-    "start": "npm run start -w @siteatlas/web",
+    "start": "node .next/standalone/server.js",
     "web:dev": "npm run dev -w @siteatlas/web",
     "web:build": "npm run build -w @siteatlas/web"
   },
