@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <span class="logo">S</span>
+    <div class="brand"><b>Siteatlas</b><small id="who">Capture</small></div>
+    <button id="logout" class="icon" title="Đăng xuất" hidden>⎋</button>
+  </header>
+
+  <form id="login" hidden>
+    <p class="muted">Đăng nhập bằng tài khoản admin Siteatlas.</p>
+    <input name="email" type="email" placeholder="Email" autocomplete="email" required />
+    <input name="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required />
+    <button class="btn primary" type="submit">Đăng nhập</button>
+  </form>
+
+  <main id="app" hidden>
+    <section class="site" id="site"></section>
+
+    <section class="actions" id="actions">
+      <button class="btn primary" id="capPage">Chụp trang này <span>desktop + mobile</span></button>
+      <button class="btn" id="capState">Chụp trạng thái đang hiện <span>mở menu/modal trước rồi bấm</span></button>
+    </section>
+
+    <section class="crawl" id="crawlBox">
+      <div class="row">
+        <b>Crawl website</b>
+        <label class="muted">tối đa <input id="maxPages" type="number" min="1" max="100" value="20" /> trang</label>
+      </div>
+      <button class="btn" id="crawlBtn">Bắt đầu crawl</button>
+      <div id="crawlStatus" hidden>
+        <div class="bar"><i id="crawlBar"></i></div>
+        <p class="muted small" id="crawlText"></p>
+        <button class="btn" id="stopBtn">Dừng</button>
+      </div>
+    </section>
+
+    <p id="msg" class="msg" hidden></p>
+    <ul id="logs" class="logs"></ul>
+  </main>
+
+  <footer><a id="adminLink" target="_blank">Mở Duyệt ảnh ↗</a></footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -64,6 +64,7 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
           {pool !== "unqualified" && <span className={`flag ${pool}`}>{POOL_LABEL[pool]}</span>}
           {state && <span className="flag">Trạng thái UI</span>}
           {p.found_by === "simulator" && <span className="flag ai"><Icon name="sparkle" size={11} />AI</span>}
+          {p.found_by === "extension" && <span className="flag">Extension</span>}
         </div>
         {review && (
           <div className="adm-card-quick">

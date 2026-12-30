@@ -1,0 +1,115 @@
+import { ADMIN_URL } from "./config.js";
+
+const $ = (id) => document.getElementById(id);
+const call = async (type, payload = {}) => {
+  const r = await chrome.runtime.sendMessage({ type, ...payload });
+  if (!r?.ok) throw new Error(r?.error ?? "Không có phản hồi");
+  return r.data;
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// Tab mục tiêu: tab đang mở (hoặc ?tab=<id> khi kiểm thử)
+const forced = Number(new URLSearchParams(location.search).get("tab"));
+const tabId = forced || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+
+$("adminLink").href = `${ADMIN_URL}/pool`;
+
+function message(text, ok = true) {
+  const el = $("msg");
+  el.hidden = false;
+  el.textContent = text;
+  el.className = ok ? "msg" : "msg err";
+}
+
+async function busy(btn, fn) {
+  const label = btn.innerHTML;
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  btn.innerHTML = "Đang chụp…<span>giữ nguyên tab trong lúc chụp</span>";
+  try { await fn(); } catch (e) { message(e.message, false); }
+  finally {
+    btn.innerHTML = label;
+    document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    await refreshSite();
+    await renderCrawl();
+  }
+}
+
+async function refreshSite() {
+  const info = await call("info", { tabId }).catch((e) => ({ supported: false, error: e.message }));
+  const box = $("site");
+  if (!info.supported) {
+    box.innerHTML = `<b>Không hỗ trợ trang này</b><p class="muted">${esc(info.error ?? "Mở một website http/https để chụp.")}</p>`;
+    $("actions").hidden = $("crawlBox").hidden = true;
+    return;
+  }
+  $("actions").hidden = $("crawlBox").hidden = false;
+  box.innerHTML = info.site
+    ? `<b>${esc(info.host)}</b><p class="muted">Đã có trong Siteatlas · ${info.site.pages} trang · <a href="${ADMIN_URL}/sites/${info.site.id}" target="_blank">xem</a></p>`
+    : `<b>${esc(info.host)}</b><p class="muted">Website mới · sẽ được thêm khi chụp</p>`;
+}
+
+async function renderCrawl() {
+  const { crawl } = await chrome.storage.session.get("crawl");
+  const running = Boolean(crawl?.running);
+  $("crawlBtn").hidden = running;
+  $("crawlStatus").hidden = !running && !crawl;
+  $("stopBtn").hidden = !running;
+  if (!crawl) return;
+  $("crawlBar").style.width = `${Math.round(((crawl.done ?? 0) / (crawl.max || 1)) * 100)}%`;
+  $("crawlText").textContent = running
+    ? `${crawl.done}/${crawl.max} trang · ${crawl.site} · đang mở ${crawl.current ? new URL(crawl.current).pathname : ""}`
+    : crawl.error ? `Không crawl được: ${crawl.error}`
+    : `${crawl.stopped ? "Đã dừng" : "Xong"}: ${crawl.done} trang của ${crawl.site}${crawl.errors ? ` · ${crawl.errors} lỗi` : ""}`;
+}
+
+async function renderLogs() {
+  const { logs = [] } = await chrome.storage.session.get("logs");
+  $("logs").innerHTML = logs.slice(0, 6).map((l) => `<li class="${l.ok ? "" : "err"}">${esc(l.text)}</li>`).join("");
+}
+
+async function render() {
+  const s = await call("session").catch(() => null);
+  $("login").hidden = Boolean(s);
+  $("app").hidden = !s;
+  $("logout").hidden = !s;
+  $("who").textContent = s ? s.email : "Capture";
+  if (s) await Promise.all([refreshSite(), renderCrawl(), renderLogs()]);
+}
+
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.currentTarget);
+  const btn = e.currentTarget.querySelector("button");
+  btn.disabled = true;
+  btn.textContent = "Đang đăng nhập…";
+  try {
+    await call("login", { email: f.get("email"), password: f.get("password") });
+    await render();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Đăng nhập";
+  }
+});
+$("logout").addEventListener("click", async () => { await call("logout"); await render(); });
+
+$("capPage").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+  const r = await call("capturePage", { tabId });
+  message(r.pool === "unqualified" ? "Đã lưu vào unqualified pool." : `Đã cập nhật ảnh (trang đang ở mục ${r.pool}).`);
+}));
+$("capState").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+  await call("captureState", { tabId });
+  message("Đã lưu trạng thái UI vào pool.");
+}));
+$("crawlBtn").addEventListener("click", async () => {
+  try {
+    await call("startCrawl", { tabId, maxPages: $("maxPages").value });
+    message("Đang crawl trong tab mới. Có thể đóng popup, bot vẫn chạy.");
+  } catch (e) { message(e.message, false); }
+  await renderCrawl();
+});
+$("stopBtn").addEventListener("click", async () => { await call("stopCrawl"); });
+
+chrome.storage.onChanged.addListener((_c, area) => { if (area === "session") { renderCrawl(); renderLogs(); } });
+await render();
