@@ -24,7 +24,8 @@
 .adm-brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 14px; color: var(--fg); text-decoration: none; }
 .adm-brand b { display: block; font-size: 14px; letter-spacing: -.01em; }
 .adm-brand small { display: block; font-size: 11px; color: var(--muted); }
-.adm-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--fg); color: #fff; font-weight: 700; font-size: 14px; }
+.adm-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--fg); color: #fff; font-weight: 700; font-size: 0; color: transparent;
+  background: var(--fg) url("/logo-mark.png") center / 74% no-repeat; }
 .adm-side nav { display: flex; flex-direction: column; gap: 14px; flex: 1; overflow-y: auto; }
 .adm-group { display: flex; flex-direction: column; gap: 1px; }
 .adm-group-label { font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 10px; text-transform: uppercase; letter-spacing: .04em; }

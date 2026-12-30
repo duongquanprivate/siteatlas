@@ -14,7 +14,8 @@
 /* top bar */
 .lp-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 28px; padding: 14px 32px;
   background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--rule); }
-.lp-logo { font-weight: 700; font-size: 17px; letter-spacing: -.03em; }
+.lp-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -.03em; }
+.lp-logo::before { content: ""; width: 26px; height: 26px; border-radius: 7px; background: #111 url("/logo-mark.png") center / 74% no-repeat; }
 .lp-logo sup { font-size: 9px; margin-left: 1px; }
 .lp-top nav { display: flex; gap: 22px; font: 500 13px var(--mono); }
 .lp-top nav a:hover { color: var(--accent); }

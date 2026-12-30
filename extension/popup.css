@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 body { width: 340px; margin: 0; font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
 header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #fff; border-bottom: 1px solid var(--line); }
-.logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--fg); color: #fff; font-weight: 700; }
+.logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--fg); color: transparent; font-size: 0; background: var(--fg) url("icons/logo-mark.png") center / 74% no-repeat; }
 .brand { flex: 1; min-width: 0; }
 .brand b { display: block; }
 .brand small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
