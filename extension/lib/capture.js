@@ -21,7 +21,7 @@ export async function detach(tabId) {
 const SCROLL = `(async () => {
   const step = innerHeight * 0.8;
   for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${MAX_HEIGHT}); y += step) {
-    scrollTo(0, y); await new Promise(r => setTimeout(r, 150));
+    scrollTo(0, y); await new Promise(r => setTimeout(r, 400));
   }
   scrollTo(0, 0); await new Promise(r => setTimeout(r, 500)); return true;
 })()`;
@@ -41,7 +41,7 @@ export async function captureFull(tabId, dev) {
   });
   if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   try {
-    await sleep(700);
+    await sleep(1500);
     await send(tabId, "Runtime.evaluate", { expression: SCROLL, awaitPromise: true });
     const m = await send(tabId, "Page.getLayoutMetrics");
     const size = m.cssContentSize ?? m.contentSize;

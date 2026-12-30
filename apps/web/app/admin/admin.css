@@ -360,3 +360,20 @@ a.adm-stat:hover { background: #fcfcfd; }
   .adm-select, .adm-btn { height: 40px; }
   .adm-link { padding: 11px 10px; }
 }
+
+/* nút xoá ảnh */
+.adm-del { display: inline-flex; align-items: center; gap: 5px; height: 26px; min-width: 26px; padding: 0 6px; margin-left: auto; flex: none;
+  border: 1px solid transparent; border-radius: 99px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.adm-del:hover { color: var(--err); background: var(--err-bg); }
+.adm-del.confirm { color: #fff; background: var(--err); padding: 0 10px; }
+@media (pointer: coarse) { .adm-del { height: 36px; min-width: 36px; justify-content: center; } }
+.rv-info-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.rv-del { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; flex: none; border: 1px solid #3a2a2c; border-radius: 12px;
+  background: transparent; color: #ff8a8f; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .15s; }
+.rv-del:active { background: #3a1a1c; }
+.rv-del.confirm { background: #d92d3a; border-color: #d92d3a; color: #fff; animation: rv-pulse 1s ease-in-out infinite; }
+@keyframes rv-pulse { 50% { box-shadow: 0 0 0 6px rgba(217,45,58,.25); } }
+@media (orientation: portrait), (max-width: 1000px) {
+  .rv-info-head { flex: 1 1 100%; align-items: center; }
+  .rv-del { height: 40px; }
+}

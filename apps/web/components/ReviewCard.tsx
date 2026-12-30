@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { reviewPage, setPageType, type Pool, type ReviewResult } from "../app/admin/review-actions";
+import { deletePage, reviewPage, setPageType, type Pool, type ReviewResult } from "../app/admin/review-actions";
 import { PAGE_TYPES, PAGE_TYPE_LABEL } from "../lib/page-types";
 import { imageUrl } from "../lib/supabase";
 import Icon from "./admin/Icon";
@@ -25,6 +25,8 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [deleted, setDeleted] = useState(false);
 
   const run = (key: string, fn: () => Promise<ReviewResult>, okText: (r: Extract<ReviewResult, { ok: true }>) => string) => {
     setBusy(key);
@@ -44,10 +46,30 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
   const saveType = () =>
     run("type", () => setPageType(p.id, type), (r) => (r.pageType ? `Đã lưu: ${PAGE_TYPE_LABEL[r.pageType]}` : "Đã bỏ loại trang"));
 
+  // Xoá hẳn: chạm lần 1 để hỏi, lần 2 (trong 4 giây) để xoá
+  const remove = () => {
+    if (!confirmDel) {
+      setConfirmDel(true);
+      setTimeout(() => setConfirmDel(false), 4000);
+      return;
+    }
+    setConfirmDel(false);
+    setBusy("delete");
+    setMsg(null);
+    start(async () => {
+      const r = await deletePage(p.id);
+      if (r.ok) setDeleted(true);
+      else setMsg({ ok: false, text: r.error });
+      setBusy(null);
+    });
+  };
+
   const desk = inPool(p.screenshot_path, pool);
   const mob = inPool(p.mobile_path, pool);
   const { path, state } = pathLabel(p.url);
   const spin = (key: string) => busy === key;
+
+  if (deleted) return null;
 
   return (
     <article className={`adm-card pool-${pool} ${pending ? "busy" : ""}`}>
@@ -108,6 +130,10 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
             {type !== savedType && (
               <button type="button" className="adm-btn sm" disabled={pending} onClick={saveType}>{spin("type") ? "…" : "Lưu"}</button>
             )}
+            <button type="button" className={`adm-del ${confirmDel ? "confirm" : ""}`} disabled={pending} onClick={remove}
+              title="Xoá hẳn ảnh" aria-label={confirmDel ? "Chạm lần nữa để xoá hẳn" : "Xoá ảnh"}>
+              <Icon name="trash" size={15} />{confirmDel && <span>Xoá hẳn?</span>}{spin("delete") && <span>Đang xoá…</span>}
+            </button>
           </div>
         ) : savedType && <span className="adm-chip">{PAGE_TYPE_LABEL[savedType]}</span>}
         {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}

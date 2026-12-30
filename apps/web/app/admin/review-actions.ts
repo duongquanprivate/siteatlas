@@ -72,3 +72,28 @@ export async function setPageType(id: number, pageTypeRaw: string): Promise<Revi
     return { ok: false, error: (e as Error).message };
   }
 }
+
+export type DeleteResult = { ok: true } | { ok: false; error: string };
+
+/** Xoá hẳn một trang: file ảnh desktop/mobile trong Storage và dòng trong bảng pages. Không hoàn tác được. */
+export async function deletePage(id: number): Promise<DeleteResult> {
+  try {
+    if (!Number.isInteger(id)) throw new Error("Dữ liệu không hợp lệ");
+    const db = await adminClient();
+    const { data: page, error } = await db.from("pages").select("screenshot_path, mobile_path").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!page) return { ok: true }; // đã bị xoá trước đó
+
+    const files = [page.screenshot_path, page.mobile_path].filter(Boolean) as string[];
+    if (files.length) {
+      const { error: sErr } = await db.storage.from(BUCKET).remove(files);
+      if (sErr) throw new Error(`Không xoá được file ảnh: ${sErr.message}`);
+    }
+    const { error: dErr, count } = await db.from("pages").delete({ count: "exact" }).eq("id", id);
+    if (dErr) throw new Error(dErr.message);
+    if (!count) throw new Error("Không xoá được trang (thiếu quyền?)");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}

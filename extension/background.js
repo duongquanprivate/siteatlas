@@ -6,7 +6,7 @@ import { robotsFor } from "./lib/robots.js";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_DEPTH = 3;
 const MAX_PER_SECTION = 5;
-const DELAY_MS = 1500;
+const DELAY_MS = 4000;
 const SKIP_EXT = /\.(pdf|jpe?g|png|gif|webp|avif|svg|ico|zip|rar|mp4|webm|mov|mp3|wav|docx?|xlsx?|pptx?|xml|rss|json|txt)$/i;
 const SKIP_PATH = /\/(wp-admin|wp-login|cart|checkout|account|login|signin|sign-in|logout|cdn-cgi)(\/|$)/i;
 
@@ -98,7 +98,7 @@ async function runCrawl(fromTabId, maxPages) {
       await status({ current: url });
       try {
         await waitForLoad(tab.id, url);
-        await sleep(1500);
+        await sleep(3000);
         if (crawl.stop) break;
         const t = await chrome.tabs.get(tab.id);
         const finalUrl = normalizeUrl(t.url ?? "") ?? url;

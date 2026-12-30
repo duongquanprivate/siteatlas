@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { reviewPage, type Pool } from "../../app/admin/review-actions";
+import { deletePage, reviewPage, type Pool } from "../../app/admin/review-actions";
 import { PAGE_TYPES, PAGE_TYPE_LABEL, suggestPageType } from "../../lib/page-types";
 import { imageUrl } from "../../lib/supabase";
 import Icon from "./Icon";
@@ -21,6 +21,7 @@ export interface DeckItem {
 type View = "both" | "desktop" | "mobile";
 type Done = { item: DeckItem; pool: Pool; type: string; index: number };
 type Toast = { text: string; tone: "ok" | "no" | "err"; undo?: Done };
+const CONFIRM_MS = 4000;
 
 const VIEWS: [View, string][] = [["both", "Cả hai"], ["desktop", "Desktop"], ["mobile", "Mobile"]];
 
@@ -43,6 +44,7 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
   const deskRef = useRef<HTMLDivElement>(null);
   const mobRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [confirmDel, setConfirmDel] = useState<number | null>(null); // id đang chờ xác nhận xoá
 
   const item = queue[pos];
   const type = item ? types[item.id] ?? "" : "";
@@ -94,6 +96,34 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
       }
     });
   }, [item, pos, queue.length, types]);
+
+  // Xoá hẳn (không hoàn tác): chạm lần 1 hỏi lại, chạm lần 2 trong 4 giây để xoá.
+  const remove = useCallback(() => {
+    if (!item) return;
+    if (confirmDel !== item.id) {
+      setConfirmDel(item.id);
+      setTimeout(() => setConfirmDel((c) => (c === item.id ? null : c)), CONFIRM_MS);
+      return;
+    }
+    setConfirmDel(null);
+    const index = pos;
+    setQueue((q) => q.filter((x) => x.id !== item.id));
+    setPos((p) => Math.min(p, queue.length - 2 < 0 ? 0 : queue.length - 2));
+    setDecided((n) => n + 1);
+    showToast({ text: "Đã xoá hẳn ảnh", tone: "no" });
+    setInflight((n) => n + 1);
+    deletePage(item.id).then((r) => {
+      setInflight((n) => n - 1);
+      if (!r.ok) {
+        setQueue((q) => {
+          const rest = q.filter((x) => x.id !== item.id);
+          return [...rest.slice(0, index), item, ...rest.slice(index)];
+        });
+        setDecided((n) => n - 1);
+        showToast({ text: `Không xoá được: ${r.error}`, tone: "err" });
+      }
+    });
+  }, [item, pos, queue.length, confirmDel]);
 
   const skip = useCallback(() => {
     if (!item || queue.length < 2) return;
@@ -192,7 +222,13 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
 
           <aside className="rv-panel">
             <div className="rv-info">
-              <div className="rv-site">{item.site?.title ?? "—"}</div>
+              <div className="rv-info-head">
+                <div className="rv-site">{item.site?.title ?? "—"}</div>
+                <button type="button" className={`rv-del ${confirmDel === item.id ? "confirm" : ""}`} onClick={remove}
+                  aria-label={confirmDel === item.id ? "Chạm lần nữa để xoá hẳn" : "Xoá ảnh"}>
+                  <Icon name="trash" size={20} /><span>{confirmDel === item.id ? "Chạm lần nữa để xoá" : "Xoá"}</span>
+                </button>
+              </div>
               <a href={item.url} target="_blank" rel="noreferrer" className="rv-path">{pathOf(item.url)}<Icon name="external" size={14} /></a>
               <div className="rv-flags">
                 {item.found_by === "simulator" && <span>AI simulator</span>}
