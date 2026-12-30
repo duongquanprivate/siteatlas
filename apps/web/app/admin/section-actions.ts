@@ -1,0 +1,40 @@
+"use server";
+import { createSessionClient, isAdmin } from "../../lib/supabase-server";
+import { analyzeSectionImage, type SectionAnalysis } from "../../lib/section-analysis";
+import { imageUrl } from "../../lib/supabase";
+
+export type AnalyzeResult = { ok: true; analysis: SectionAnalysis } | { ok: false; error: string };
+type Device = "desktop" | "mobile";
+
+/** AI phân tích một ảnh section và lưu kết quả vào pages.sections[device][i].analysis. */
+export async function analyzeSection(pageId: number, device: Device, index: number): Promise<AnalyzeResult> {
+  try {
+    if (!Number.isInteger(pageId) || !Number.isInteger(index) || (device !== "desktop" && device !== "mobile")) throw new Error("Dữ liệu không hợp lệ");
+    const db = await createSessionClient();
+    const { data: { user } } = await db.auth.getUser();
+    if (!isAdmin(user)) throw new Error("Phiên đăng nhập hết hạn hoặc không có quyền admin. Đăng nhập lại.");
+
+    const read = async () => {
+      const { data, error } = await db.from("pages").select("sections").eq("id", pageId).single();
+      if (error) throw new Error(error.message);
+      return (data.sections ?? {}) as Record<Device, Record<string, any>[] | undefined>;
+    };
+    const target = (await read())[device]?.find((s) => s.i === index);
+    if (!target) throw new Error("Không tìm thấy section");
+
+    const r = await fetch(imageUrl(target.path));
+    if (!r.ok) throw new Error(`Không tải được ảnh section (${r.status})`);
+    const analysis = await analyzeSectionImage(Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") ?? "image/jpeg", target);
+
+    // Đọc lại ngay trước khi ghi để không đè kết quả của section khác.
+    const sections = await read();
+    const item = sections[device]?.find((s) => s.i === index);
+    if (!item) throw new Error("Section đã bị thay đổi");
+    item.analysis = analysis;
+    const { error } = await db.from("pages").update({ sections }).eq("id", pageId);
+    if (error) throw new Error(error.message);
+    return { ok: true, analysis };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
