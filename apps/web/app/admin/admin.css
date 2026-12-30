@@ -509,3 +509,14 @@ a.adm-stat:hover { background: #fcfcfd; }
 .sa-grid dd { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
 .sa-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .sa-all { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; flex-wrap: wrap; }
+
+/* xoá website */
+.adm-btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
+td .adm-del { margin-left: 0; }
+
+/* form nhập thông tin website */
+.sa-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sa-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.sa-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.sa-form label.wide, .sa-form .wide { grid-column: 1 / -1; }
+.sa-form textarea.sv-input { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }

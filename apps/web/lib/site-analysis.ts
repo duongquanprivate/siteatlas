@@ -8,6 +8,7 @@ export interface SiteAnalysis {
   site_type: string;        // loại website (portfolio, SaaS, thương mại điện tử…)
   style: string;            // mô tả phong cách thiết kế
   style_tags: string[];     // nhãn style ngắn (Minimal, Editorial…)
+  edited?: boolean;         // người dùng đã nhập/sửa tay
   pages_used?: number;
   model?: string;
   at?: string;

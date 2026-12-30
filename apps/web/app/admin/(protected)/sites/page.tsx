@@ -7,6 +7,7 @@ import Pager from "../../../../components/admin/Pager";
 import Status from "../../../../components/admin/Status";
 import AddUrlForm from "../../../../components/admin/AddUrlForm";
 import AnalyzeAllSites from "../../../../components/admin/AnalyzeAllSites";
+import DeleteSiteButton from "../../../../components/admin/DeleteSiteButton";
 import Icon from "../../../../components/admin/Icon";
 
 export const metadata = { title: "Website · Siteatlas Admin" };
@@ -47,7 +48,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
       }))} />
       <section className="adm-panel flush">
         <table className="adm-table">
-          <thead><tr><th>Website</th><th>Nguồn</th><th>Ngày đăng</th><th className="num">Trang</th><th>Trạng thái</th><th>Crawl lúc</th></tr></thead>
+          <thead><tr><th>Website</th><th>Nguồn</th><th>Ngày đăng</th><th className="num">Trang</th><th>Trạng thái</th><th>Crawl lúc</th><th></th></tr></thead>
           <tbody>
             {(data ?? []).map((s: any) => (
               <tr key={s.id} className="click">
@@ -62,9 +63,10 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
                 <td className="num">{s.pages?.[0]?.count ?? 0}</td>
                 <td><Status value={s.crawl_status} title={s.crawl_error ?? ""} /></td>
                 <td className="muted">{fmtDate(s.crawled_at)}</td>
+                <td><DeleteSiteButton siteId={s.id} title={s.title} pages={s.pages?.[0]?.count ?? 0} /></td>
               </tr>
             ))}
-            {!data?.length && <tr><td colSpan={6} className="adm-empty">Không có website nào.</td></tr>}
+            {!data?.length && <tr><td colSpan={7} className="adm-empty">Không có website nào.</td></tr>}
           </tbody>
         </table>
       </section>
