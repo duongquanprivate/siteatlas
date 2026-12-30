@@ -5,17 +5,16 @@ import { deletePage, reviewPage, setPageType, type Pool, type ReviewResult } fro
 import { PAGE_TYPES, PAGE_TYPE_LABEL } from "../lib/page-types";
 import { imageUrl } from "../lib/supabase";
 import Icon from "./admin/Icon";
+import { recaptureUrl } from "../lib/recapture";
 import DownloadMenu from "./admin/DownloadMenu";
 import type { PageItem } from "./PageGrid";
 
-const POOL_LABEL: Record<Pool, string> = { unqualified: "Chờ duyệt", qualified: "Đã duyệt", rejected: "Đã loại" };
-const DONE_MSG: Record<Pool, string> = { qualified: "Đã duyệt", rejected: "Đã loại", unqualified: "Đã trả về pool" };
+const POOL_LABEL: Record<Pool, string> = { unqualified: "Chờ duyệt", qualified: "Đã duyệt" };
+const DONE_MSG: Record<Pool, string> = { qualified: "Đã duyệt", unqualified: "Đã trả về pool" };
 
 const inPool = (path: string | null | undefined, pool: Pool) =>
-  path ? path.replace(/^(unqualified|qualified|rejected)\//, `${pool}/`) : null;
+  path ? path.replace(/^(unqualified|qualified)\//, `${pool}/`) : null;
 
-/** URL mở tab mới để extension tự chụp lại và cập nhật đúng trang này. */
-export const recaptureUrl = (p: { id: number; url: string }) => `${p.url.split("#")[0]}#siteatlas-recapture=${p.id}`;
 function pathLabel(url: string) {
   const u = new URL(url);
   return { path: u.pathname === "/" ? "Trang chủ" : u.pathname, state: u.hash.startsWith("#state-") };
@@ -49,7 +48,7 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
   const saveType = () =>
     run("type", () => setPageType(p.id, type), (r) => (r.pageType ? `Đã lưu: ${PAGE_TYPE_LABEL[r.pageType]}` : "Đã bỏ loại trang"));
 
-  // Xoá hẳn: chạm lần 1 để hỏi, lần 2 (trong 4 giây) để xoá
+  // Xoá hẳn: chạm lần 1 để hỏi lại, lần 2 (trong 4 giây) để xoá
   const remove = () => {
     if (!confirmDel) {
       setConfirmDel(true);
@@ -109,6 +108,10 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
                 <Icon name="undo" size={15} />{spin("unqualified") ? "Đang lưu…" : "Trả về"}
               </button>
             )}
+            <button type="button" className={`q no ${confirmDel ? "confirm" : ""}`} disabled={pending} onClick={remove}
+              title="Xoá hẳn ảnh" aria-label={confirmDel ? "Chạm lần nữa để xoá hẳn" : "Xoá ảnh"}>
+              <Icon name="trash" size={15} />{spin("delete") ? "Đang xoá…" : confirmDel ? "Chạm lại để xoá" : "Xoá"}
+            </button>
           </div>
         )}
       </div>
@@ -117,11 +120,12 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
         <div className="adm-card-title">
           {showSite && p.site ? <Link href={`/admin/sites/${p.site.id}`}>{p.site.title}</Link> : <b>{p.title || path}</b>}
           <a href={p.url} target="_blank" rel="noreferrer" className="path" title={p.url}>{path}</a>
+          <Link href={`/admin/pages/${p.id}`} className="adm-recap" title="Xem ảnh từng section của trang này"><Icon name="images" size={14} />Xem section</Link>
           <DownloadMenu url={p.url} desktopPath={desk} mobilePath={mob} />
           {!state && (
             <a href={recaptureUrl(p)} target="_blank" rel="noreferrer" className="adm-recap"
-              title="Mở trang trong tab mới, extension tự chụp lại và cập nhật ảnh" aria-label="Chụp lại trang">
-              <Icon name="refresh" size={14} />Chụp lại
+              title="Mở trang trong tab mới, extension tự chụp lại từng section và cập nhật ảnh" aria-label="Chụp lại section">
+              <Icon name="refresh" size={14} />Chụp lại section
             </a>
           )}
         </div>
@@ -135,10 +139,6 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
             {type !== savedType && (
               <button type="button" className="adm-btn sm" disabled={pending} onClick={saveType}>{spin("type") ? "…" : "Lưu"}</button>
             )}
-            <button type="button" className={`adm-del ${confirmDel ? "confirm" : ""}`} disabled={pending} onClick={remove}
-              title="Xoá hẳn ảnh" aria-label={confirmDel ? "Chạm lần nữa để xoá hẳn" : "Xoá ảnh"}>
-              <Icon name="trash" size={15} />{confirmDel && <span>Xoá hẳn?</span>}{spin("delete") && <span>Đang xoá…</span>}
-            </button>
           </div>
         ) : savedType && <span className="adm-chip">{PAGE_TYPE_LABEL[savedType]}</span>}
         {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}

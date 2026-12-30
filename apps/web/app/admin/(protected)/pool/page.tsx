@@ -9,7 +9,7 @@ import TypeFilter from "../../../../components/admin/TypeFilter";
 
 export const metadata = { title: "Duyệt ảnh · Siteatlas Admin" };
 const PAGE_SIZE = 48;
-const POOLS = [["unqualified", "Chờ duyệt"], ["qualified", "Đã duyệt"], ["rejected", "Đã loại"]] as const;
+const POOLS = [["unqualified", "Chờ duyệt"], ["qualified", "Đã duyệt"]] as const;
 
 export default async function PoolPage({ searchParams }: { searchParams: Promise<{ pool?: string; type?: string; page?: string }> }) {
   const sp = await searchParams;

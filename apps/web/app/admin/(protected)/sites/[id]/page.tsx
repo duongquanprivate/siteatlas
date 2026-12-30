@@ -35,7 +35,6 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         <div className="adm-stat"><span className="label">Tổng trang</span><b>{list.length}</b></div>
         <div className="adm-stat"><span className="label">Chờ duyệt</span><b>{by("unqualified")}</b></div>
         <div className="adm-stat"><span className="label">Đã duyệt</span><b>{by("qualified")}</b></div>
-        <div className="adm-stat"><span className="label">Đã loại</span><b>{by("rejected")}</b></div>
       </section>
       <PageGrid pages={list} showSite={false} />
     </>

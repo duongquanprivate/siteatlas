@@ -7,14 +7,14 @@ import { fmtDate } from "../../../../lib/format";
 export const metadata = { title: "Chrome extension · Siteatlas Admin" };
 
 const FEATURES = [
-  { icon: "images", title: "Chụp trang này", body: "Chụp toàn trang ở desktop 1440px và mobile 390px, đưa vào unqualified pool." },
+  { icon: "images", title: "Chụp section", body: "Tự chia trang thành từng section (header, khối nội dung, footer) và chụp riêng từng ảnh ở desktop 1440px và mobile 390px. Cuộn chậm để nội dung tải kịp. Đưa vào unqualified pool." },
   { icon: "sparkle", title: "Chụp trạng thái đang hiện", body: "Tự mở menu, modal hoặc tab rồi bấm. Lưu đúng phần màn hình đang thấy." },
   { icon: "globe", title: "Crawl website", body: "Mở tab mới, tự đi theo link nội bộ (tối đa 100 trang), tôn trọng robots.txt." },
 ];
 
 const FAQ = [
-  ["Chrome hiện thanh “đang gỡ lỗi trình duyệt này”", "Bình thường. Extension dùng quyền debugger để chụp toàn trang và giả lập mobile. Thanh tự tắt khi chụp xong. Bấm “Hủy” trên thanh này khi đang crawl sẽ dừng lượt crawl."],
-  ["Báo “robots.txt không cho phép”", "Website đó chặn bot crawl tự động. Bạn vẫn có thể mở từng trang và bấm “Chụp trang này”."],
+  ["Chrome hiện thanh “đang gỡ lỗi trình duyệt này”", "Bình thường. Extension dùng quyền debugger để chụp từng section và giả lập mobile. Thanh tự tắt khi chụp xong. Bấm “Hủy” trên thanh này khi đang crawl sẽ dừng lượt crawl."],
+  ["Báo “robots.txt không cho phép”", "Website đó chặn bot crawl tự động. Bạn vẫn có thể mở từng trang và bấm “Chụp section”."],
   ["Báo “Phiên đăng nhập hết hạn”", "Mở popup và đăng nhập lại bằng tài khoản admin."],
   ["Ảnh bị thiếu nội dung hoặc có thanh menu ở giữa ảnh", "Một số trang có menu dính (sticky) hoặc nội dung tải chậm. Cuộn qua trang một lượt rồi chụp lại, hoặc dùng “Chụp trạng thái” cho phần cần thiết."],
   ["Chrome báo lỗi khi Load unpacked", "Chọn đúng thư mục siteatlas-extension (thư mục chứa manifest.json), không chọn file zip hay thư mục cha."],
@@ -36,7 +36,7 @@ export default function ExtensionPage() {
         <div className="adm-ext-popup" aria-hidden="true">
           <div className="pp-head"><span className="adm-logo">S</span><span><b>Siteatlas</b><small>admin@markdao.site</small></span></div>
           <div className="pp-site"><b>studiohagenhall.com</b><small>Đã có trong Siteatlas · 8 trang</small></div>
-          <div className="pp-btn dark"><b>Chụp trang này</b><small>desktop + mobile</small></div>
+          <div className="pp-btn dark"><b>Chụp section</b><small>desktop + mobile</small></div>
           <div className="pp-btn"><b>Chụp trạng thái đang hiện</b><small>mở menu/modal trước rồi bấm</small></div>
           <div className="pp-crawl"><b>Crawl website</b><span className="pp-bar"><i /></span><small>12/20 trang · đang mở /about</small></div>
         </div>
@@ -73,7 +73,7 @@ export default function ExtensionPage() {
           <span className="n">3</span>
           <div>
             <b>Bấm “Load unpacked” và chọn thư mục vừa giải nén</b>
-            <p className="muted">Chọn thư mục <code>siteatlas-extension</code> (thư mục chứa <code>manifest.json</code>). Chrome sẽ cảnh báo về quyền đọc trang và quyền debugger: đây là quyền cần để chụp toàn trang và giả lập mobile.</p>
+            <p className="muted">Chọn thư mục <code>siteatlas-extension</code> (thư mục chứa <code>manifest.json</code>). Chrome sẽ cảnh báo về quyền đọc trang và quyền debugger: đây là quyền cần để chụp từng section và giả lập mobile.</p>
           </div>
         </li>
         <li>

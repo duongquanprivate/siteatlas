@@ -10,12 +10,12 @@ interface Props {
   variant?: "deck" | "card";
 }
 // Tên file: <host>-<đường-dẫn>-<desktop|mobile>.jpg
-function fileName(url: string, kind: Kind) {
+export function fileName(url: string, kind: Kind) {
   const u = new URL(url);
   const slug = (u.hostname.replace(/^www\./, "") + u.pathname).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
   return `${slug || "trang"}-${kind}.jpg`;
 }
-async function save(path: string, name: string) {
+export async function save(path: string, name: string) {
   try {
     const blob = await (await fetch(imageUrl(path))).blob();
     const href = URL.createObjectURL(blob);

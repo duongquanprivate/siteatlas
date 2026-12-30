@@ -2,7 +2,8 @@
 import { createSessionClient, isAdmin } from "../../lib/supabase-server";
 import { isPageType } from "../../lib/page-types";
 
-const POOLS = ["unqualified", "qualified", "rejected"] as const;
+// "rejected" đã bỏ: ảnh không dùng thì xoá hẳn (deletePage)
+const POOLS = ["unqualified", "qualified"] as const;
 export type Pool = (typeof POOLS)[number];
 export type ReviewResult = { ok: true; pool: Pool; pageType: string | null } | { ok: false; error: string };
 const BUCKET = "screenshots";
@@ -25,7 +26,7 @@ export async function reviewPage(id: number, pool: Pool, pageTypeRaw: string): P
       .select("id, site_id, pool, screenshot_path, mobile_path, width, height, mobile_height").eq("id", id).single();
     if (error || !page) throw new Error(error?.message ?? "Không tìm thấy trang");
 
-    // unqualified/... -> qualified/... (hoặc rejected/...)
+    // unqualified/... <-> qualified/...
     const move = async (path: string | null) => {
       if (!path) return null;
       const next = path.replace(/^(unqualified|qualified|rejected)\//, `${pool}/`);
@@ -80,11 +81,14 @@ export async function deletePage(id: number): Promise<DeleteResult> {
   try {
     if (!Number.isInteger(id)) throw new Error("Dữ liệu không hợp lệ");
     const db = await adminClient();
-    const { data: page, error } = await db.from("pages").select("screenshot_path, mobile_path").eq("id", id).maybeSingle();
+    const { data: page, error } = await db.from("pages").select("*").eq("id", id).maybeSingle(); // "*" để vẫn chạy khi chưa có cột sections
     if (error) throw new Error(error.message);
     if (!page) return { ok: true }; // đã bị xoá trước đó
-
-    const files = [page.screenshot_path, page.mobile_path].filter(Boolean) as string[];
+    const sec = (page.sections ?? {}) as { desktop?: { path: string }[]; mobile?: { path: string }[] };
+    const files = [
+      page.screenshot_path, page.mobile_path,
+      ...(sec.desktop ?? []).map((s) => s.path), ...(sec.mobile ?? []).map((s) => s.path),
+    ].filter(Boolean) as string[];
     if (files.length) {
       const { error: sErr } = await db.storage.from(BUCKET).remove(files);
       if (sErr) throw new Error(`Không xoá được file ảnh: ${sErr.message}`);

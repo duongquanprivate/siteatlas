@@ -119,6 +119,23 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "get_section",
+    title: "Xem từng section",
+    description:
+      "A page is also captured section by section (header, each content block, footer), each as its own image. Without `index` this lists the sections (position, tag, heading text). With `index` it returns that section as an image. Prefer this over get_screenshot when you want to analyse one block of a page.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer", description: "Screen id from search_designs." },
+        device: { type: "string", enum: ["desktop", "mobile"], default: "desktop" },
+        index: { type: "integer", minimum: 1, description: "Section number from the list (starts at 1). Omit to list sections." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "get_site",
     title: "Xem website",
     description: "Get one website with its tags and every approved screen (page and UI state) captured from it, to study a full site flow.",
@@ -134,7 +151,7 @@ export const TOOLS = [
 
 export const INSTRUCTIONS =
   "Siteatlas is a curated library of real website screenshots (desktop + mobile, full page), approved by a human and tagged by page type, visual style, site type and subject. " +
-  "Workflow: list_filters → search_designs (filter by page_types/styles/subjects) → get_design to look at a candidate → get_screenshot to scroll through long pages → get_site to see the whole site. " +
+  "Workflow: list_filters → search_designs (filter by page_types/styles/subjects) → get_design to look at a candidate → get_screenshot to scroll through long pages (or get_section to study one block at a time) → get_site to see the whole site. " +
   "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded.";
 
 export async function callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
@@ -223,6 +240,31 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
       };
     }
 
+    case "get_section": {
+      const id = int(args.id, NaN, 1, Number.MAX_SAFE_INTEGER);
+      if (!Number.isFinite(id)) throw new ToolError("Thiếu id.");
+      const device: Device = args.device === "mobile" ? "mobile" : "desktop";
+      await fetchRow(id); // chỉ ảnh đã duyệt mới truy cập được
+      const { data, error } = await db.from("pages").select("sections").eq("id", id).maybeSingle();
+      if (error) throw new ToolError("Chưa có dữ liệu section (cần chạy migration 0010 và chụp lại trang).");
+      const list = ((data?.sections ?? {}) as Record<string, any[]>)[device] ?? [];
+      if (!list.length) throw new ToolError(`Thiết kế #${id} chưa có ảnh section ${device}. Hãy chụp lại trang bằng extension bản mới.`);
+      const sections = list.map((s) => ({
+        index: s.i, tag: s.tag, heading: s.heading || null, y: s.y, height: s.height, part: s.part || null, url: imageUrl(s.path),
+      }));
+      if (args.index === undefined) return json({ id, device, count: sections.length, sections });
+      const index = int(args.index, 1, 1, list.length);
+      const s = list[index - 1];
+      const img = await sliceImage(s.path, device, 0, { cssHeight: s.height + 1 });
+      const label = [s.tag, s.heading].filter(Boolean).join(" · ");
+      return {
+        content: [
+          { type: "text", text: `#${id} ${device} — section ${index}/${list.length} (${label}), cao ${s.height}px, từ y=${s.y}. Ảnh gốc: ${imageUrl(s.path)}` },
+          { type: "image", data: img.data, mimeType: img.mimeType },
+        ],
+        structuredContent: { id, device, index, count: list.length, section: sections[index - 1] },
+      };
+    }
     case "get_site": {
       const siteId = int(args.site_id, NaN, 1, Number.MAX_SAFE_INTEGER);
       if (!Number.isFinite(siteId)) throw new ToolError("Thiếu site_id.");

@@ -30,7 +30,7 @@ async function load() {
 
 const STEPS = [
   ["Thu thập", "Lấy website mới đăng trên Siteinspire, đi từ mới nhất về cũ nhất.", "Siteinspire MCP"],
-  ["Chụp", "Mỗi trang chụp toàn trang ở desktop 1440px và mobile 390px.", "Playwright · Extension"],
+  ["Chụp", "Mỗi trang được chụp từng section ở desktop 1440px và mobile 390px.", "Playwright · Extension"],
   ["Khám phá bằng AI", "Simulator để Gemini tự bấm menu, modal, tab: những trạng thái crawler thường bỏ sót.", "Gemini"],
   ["Duyệt & phân loại", "Người duyệt chọn ảnh đáng giữ và gắn loại trang trước khi đưa lên thư viện.", `${PAGE_TYPES.length} loại trang`],
   ["Tra cứu qua MCP", "Trợ lý AI thiết kế hỏi thư viện bằng ngôn ngữ tự nhiên thay vì đoán.", "search_designs"],

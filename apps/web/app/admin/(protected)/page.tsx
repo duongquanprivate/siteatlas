@@ -15,22 +15,20 @@ export default async function AdminHome() {
     return (await q).count ?? 0;
   };
   const shot = (q: any) => q.not("screenshot_path", "is", null);
-  const [sites, pending, qualified, rejected, runs, recent] = await Promise.all([
+  const [sites, pending, qualified, runs, recent] = await Promise.all([
     count("sites"),
     count("pages", (q) => shot(q.eq("pool", "unqualified"))),
     count("pages", (q) => shot(q.eq("pool", "qualified"))),
-    count("pages", (q) => shot(q.eq("pool", "rejected"))),
     db.from("crawl_runs").select("*").order("id", { ascending: false }).limit(6),
     db.from("sites").select("id, title, url, crawl_status, crawled_at, pages(count)").order("crawled_at", { ascending: false }).limit(6),
   ]);
-  const reviewed = qualified + rejected;
+  const reviewed = qualified;
   const total = pending + reviewed;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
   const stats = [
     { label: "Website", value: sites, hint: "đã thu thập", href: "/admin/sites" },
     { label: "Chờ duyệt", value: pending, hint: "trong unqualified pool", href: "/admin/pool" },
     { label: "Đã duyệt", value: qualified, hint: "hiện trên Khám phá", href: "/admin/pool?pool=qualified" },
-    { label: "Đã loại", value: rejected, hint: "không dùng", href: "/admin/pool?pool=rejected" },
   ];
 
   return (
@@ -59,9 +57,8 @@ export default async function AdminHome() {
         <div className="adm-panel-head"><h2>Tiến độ duyệt</h2><span className="muted">{reviewed}/{total} ảnh · {pct}%</span></div>
         <div className="adm-progress" aria-label={`${pct}% đã duyệt`}>
           <span className="q" style={{ width: `${total ? (qualified / total) * 100 : 0}%` }} />
-          <span className="r" style={{ width: `${total ? (rejected / total) * 100 : 0}%` }} />
         </div>
-        <div className="adm-legend"><span><i className="q" />Đã duyệt</span><span><i className="r" />Đã loại</span><span><i />Chờ duyệt</span></div>
+        <div className="adm-legend"><span><i className="q" />Đã duyệt</span><span><i />Chờ duyệt</span></div>
       </section>
 
       <div className="adm-cols">

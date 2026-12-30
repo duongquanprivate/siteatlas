@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { deletePage, reviewPage, type Pool } from "../../app/admin/review-actions";
+import { deletePage, reviewPage } from "../../app/admin/review-actions";
 import { PAGE_TYPES, PAGE_TYPE_LABEL, suggestPageType } from "../../lib/page-types";
 import { imageUrl } from "../../lib/supabase";
 import Icon from "./Icon";
@@ -20,9 +20,10 @@ export interface DeckItem {
 }
 
 type View = "both" | "desktop" | "mobile";
-type Done = { item: DeckItem; pool: Pool; type: string; index: number };
+type Done = { item: DeckItem; kind: "approved" | "deleted"; type: string; index: number };
 type Toast = { text: string; tone: "ok" | "no" | "err"; undo?: Done };
-const CONFIRM_MS = 4000;
+/** Xoá được hoãn lại chừng này để kịp bấm Hoàn tác; hết hạn mới xoá file thật. */
+const DELETE_DELAY_MS = 6000;
 
 const VIEWS: [View, string][] = [["both", "Cả hai"], ["desktop", "Desktop"], ["mobile", "Mobile"]];
 
@@ -45,7 +46,7 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
   const deskRef = useRef<HTMLDivElement>(null);
   const mobRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [confirmDel, setConfirmDel] = useState<number | null>(null); // id đang chờ xác nhận xoá
+  const pendingDeletes = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   const item = queue[pos];
   const type = item ? types[item.id] ?? "" : "";
@@ -70,61 +71,65 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
     }
   }, [pos, queue]);
 
-  const decide = useCallback((pool: Pool) => {
-    if (!item) return;
-    const chosen = types[item.id] ?? "";
-    const done: Done = { item, pool, type: chosen, index: pos };
-    // Lạc quan: chuyển sang ảnh kế tiếp ngay, lưu ở nền
-    setQueue((q) => q.filter((x) => x.id !== item.id));
+  /** Bỏ ảnh hiện tại khỏi hàng đợi, nhớ để hoàn tác. */
+  const takeOut = (done: Done) => {
+    setQueue((q) => q.filter((x) => x.id !== done.item.id));
     setPos((p) => Math.min(p, queue.length - 2 < 0 ? 0 : queue.length - 2));
     setDecided((n) => n + 1);
     setHistory((h) => [...h, done]);
-    showToast({
-      text: pool === "qualified" ? `Đã duyệt${chosen ? ` · ${PAGE_TYPE_LABEL[chosen]}` : ""}` : "Đã loại",
-      tone: pool === "qualified" ? "ok" : "no",
-      undo: done,
+  };
+  const putBack = (done: Done) => {
+    setHistory((h) => h.filter((x) => x !== done));
+    setQueue((q) => {
+      const rest = q.filter((x) => x.id !== done.item.id);
+      const at = Math.min(done.index, rest.length);
+      return [...rest.slice(0, at), done.item, ...rest.slice(at)];
     });
+    setPos(Math.min(done.index, queue.length));
+    setDecided((n) => n - 1);
+    setTypes((t) => ({ ...t, [done.item.id]: done.type }));
+  };
+
+  const approve = useCallback(() => {
+    if (!item) return;
+    const chosen = types[item.id] ?? "";
+    const done: Done = { item, kind: "approved", type: chosen, index: pos };
+    takeOut(done);
+    showToast({ text: `Đã duyệt${chosen ? ` · ${PAGE_TYPE_LABEL[chosen]}` : ""}`, tone: "ok", undo: done });
     setInflight((n) => n + 1);
-    reviewPage(item.id, pool, chosen).then((r) => {
+    reviewPage(item.id, "qualified", chosen).then((r) => {
       setInflight((n) => n - 1);
-      if (!r.ok) {
-        // Lưu lỗi: trả ảnh về hàng đợi
-        setQueue((q) => [item, ...q.filter((x) => x.id !== item.id)]);
-        setPos(0);
-        setDecided((n) => n - 1);
-        setHistory((h) => h.filter((x) => x !== done));
-        showToast({ text: `Không lưu được: ${r.error}`, tone: "err" });
-      }
+      if (!r.ok) { putBack(done); showToast({ text: `Không lưu được: ${r.error}`, tone: "err" }); }
     });
   }, [item, pos, queue.length, types]);
 
-  // Xoá hẳn (không hoàn tác): chạm lần 1 hỏi lại, chạm lần 2 trong 4 giây để xoá.
+  const runDelete = (done: Done) => {
+    pendingDeletes.current.delete(done.item.id);
+    setInflight((n) => n + 1);
+    deletePage(done.item.id).then((r) => {
+      setInflight((n) => n - 1);
+      if (!r.ok) { putBack(done); showToast({ text: `Không xoá được: ${r.error}`, tone: "err" }); }
+    });
+  };
+
+  /** Xoá: ảnh biến mất ngay; file chỉ bị xoá thật sau 6 giây nếu không bấm Hoàn tác. */
   const remove = useCallback(() => {
     if (!item) return;
-    if (confirmDel !== item.id) {
-      setConfirmDel(item.id);
-      setTimeout(() => setConfirmDel((c) => (c === item.id ? null : c)), CONFIRM_MS);
-      return;
-    }
-    setConfirmDel(null);
-    const index = pos;
-    setQueue((q) => q.filter((x) => x.id !== item.id));
-    setPos((p) => Math.min(p, queue.length - 2 < 0 ? 0 : queue.length - 2));
-    setDecided((n) => n + 1);
-    showToast({ text: "Đã xoá hẳn ảnh", tone: "no" });
-    setInflight((n) => n + 1);
-    deletePage(item.id).then((r) => {
-      setInflight((n) => n - 1);
-      if (!r.ok) {
-        setQueue((q) => {
-          const rest = q.filter((x) => x.id !== item.id);
-          return [...rest.slice(0, index), item, ...rest.slice(index)];
-        });
-        setDecided((n) => n - 1);
-        showToast({ text: `Không xoá được: ${r.error}`, tone: "err" });
-      }
-    });
-  }, [item, pos, queue.length, confirmDel]);
+    const done: Done = { item, kind: "deleted", type: types[item.id] ?? "", index: pos };
+    takeOut(done);
+    showToast({ text: "Đã xoá ảnh", tone: "no", undo: done });
+    pendingDeletes.current.set(item.id, setTimeout(() => runDelete(done), DELETE_DELAY_MS));
+  }, [item, pos, queue.length, types]);
+
+  // Rời trang khi còn lệnh xoá đang chờ: xoá luôn
+  useEffect(() => {
+    const flush = () => {
+      for (const [id, t] of pendingDeletes.current) { clearTimeout(t); deletePage(id); }
+      pendingDeletes.current.clear();
+    };
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); flush(); };
+  }, []);
 
   const skip = useCallback(() => {
     if (!item || queue.length < 2) return;
@@ -134,15 +139,16 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
   const undo = useCallback((d?: Done) => {
     const last = d ?? history[history.length - 1];
     if (!last) return;
-    setHistory((h) => h.filter((x) => x !== last));
-    setQueue((q) => {
-      const rest = q.filter((x) => x.id !== last.item.id);
-      const at = Math.min(last.index, rest.length);
-      return [...rest.slice(0, at), last.item, ...rest.slice(at)];
-    });
-    setPos(Math.min(last.index, queue.length));
-    setDecided((n) => n - 1);
-    setTypes((t) => ({ ...t, [last.item.id]: last.type }));
+    if (last.kind === "deleted") {
+      const t = pendingDeletes.current.get(last.item.id);
+      if (!t) { showToast({ text: "Ảnh đã bị xoá hẳn, không hoàn tác được", tone: "err" }); setHistory((h) => h.filter((x) => x !== last)); return; }
+      clearTimeout(t);
+      pendingDeletes.current.delete(last.item.id);
+      putBack(last);
+      showToast({ text: "Đã khôi phục ảnh", tone: "ok" });
+      return;
+    }
+    putBack(last);
     showToast({ text: "Đã hoàn tác", tone: "ok" });
     setInflight((n) => n + 1);
     reviewPage(last.item.id, "unqualified", last.item.page_type ?? "").then((r) => {
@@ -156,7 +162,8 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
-      if (k === "a" || k === "enter") decide("qualified");
+      if (k === "a" || k === "enter") approve();
+      else if (k === "x" || k === "delete" || k === "backspace") remove();
       else if (k === "s" || k === "arrowright") skip();
       else if (k === "z") undo();
       else if (k === "1") setView("both");
@@ -167,7 +174,7 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [decide, skip, undo]);
+  }, [approve, remove, skip, undo]);
 
   const fullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -222,18 +229,13 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
 
           <aside className="rv-panel">
             <div className="rv-info">
-              <div className="rv-info-head">
-                <div className="rv-site">{item.site?.title ?? "—"}</div>
-                <button type="button" className={`rv-del ${confirmDel === item.id ? "confirm" : ""}`} onClick={remove}
-                  aria-label={confirmDel === item.id ? "Chạm lần nữa để xoá hẳn" : "Xoá ảnh"}>
-                  <Icon name="trash" size={20} /><span>{confirmDel === item.id ? "Chạm lần nữa để xoá" : "Xoá"}</span>
-                </button>
-              </div>
+              <div className="rv-site">{item.site?.title ?? "—"}</div>
               <a href={item.url} target="_blank" rel="noreferrer" className="rv-path">{pathOf(item.url)}<Icon name="external" size={14} /></a>
+              <Link href={`/admin/pages/${item.id}`} className="rv-recap"><Icon name="images" size={16} />Xem section</Link>
               <DownloadMenu variant="deck" url={item.url} desktopPath={item.screenshot_path} mobilePath={item.mobile_path} />
               {!isState && (
                 <a href={`${item.url.split("#")[0]}#siteatlas-recapture=${item.id}`} target="_blank" rel="noreferrer" className="rv-recap">
-                  <Icon name="refresh" size={16} />Chụp lại trang này
+                  <Icon name="refresh" size={16} />Chụp lại section
                 </a>
               )}
               <div className="rv-flags">
@@ -257,8 +259,9 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
             </div>
 
             <div className="rv-actions">
+              <button type="button" className="rv-act no" onClick={remove}><Icon name="trash" size={26} /><span>Xoá</span></button>
               <button type="button" className="rv-act skip" onClick={skip} disabled={queue.length < 2}><Icon name="arrow" size={24} /><span>Bỏ qua</span></button>
-              <button type="button" className="rv-act ok" onClick={() => decide("qualified")}><Icon name="check" size={28} /><span>Duyệt</span></button>
+              <button type="button" className="rv-act ok" onClick={approve}><Icon name="check" size={28} /><span>Duyệt</span></button>
             </div>
           </aside>
         </div>
