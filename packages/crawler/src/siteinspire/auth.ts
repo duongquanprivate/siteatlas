@@ -7,7 +7,7 @@ import { join } from "node:path";
 export const MCP_URL = "https://siteinspire.com/mcp";
 const ISSUER = "https://siteinspire.authkit.app";
 const SCOPE = "openid profile email offline_access";
-export const USER_AGENT = "SiteatlasBot/0.1 (+https://starry-mediumblue-dunlin-45.hostingersite.com)";
+export const USER_AGENT = "SiteatlasBot/0.1 (+https://markdao.site)";
 
 const dir = join(homedir(), ".siteatlas");
 const file = join(dir, "siteinspire-token.json");

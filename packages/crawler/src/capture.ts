@@ -2,7 +2,7 @@
 import type { Browser, BrowserContext, Page } from "playwright";
 
 export const BOT_NAME = "SiteatlasBot";
-const BOT_TAG = `${BOT_NAME}/0.1 (+https://starry-mediumblue-dunlin-45.hostingersite.com)`;
+const BOT_TAG = `${BOT_NAME}/0.1 (+https://markdao.site)`;
 export const DESKTOP_UA =
   `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 ${BOT_TAG}`;
 const MOBILE_UA =

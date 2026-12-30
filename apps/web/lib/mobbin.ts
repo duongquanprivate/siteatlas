@@ -10,7 +10,7 @@ const TOKEN = `${AS}/oauth/token`;
 const REGISTER = `${AS}/oauth/clients/register`;
 const USERINFO = `${AS}/oauth/userinfo`;
 const SCOPE = "openid email profile";
-const UA = "Siteatlas/0.1 (+https://starry-mediumblue-dunlin-45.hostingersite.com)";
+const UA = "Siteatlas/0.1 (+https://markdao.site)";
 export const CALLBACK_PATH = "/api/oauth/mobbin/callback";
 
 export interface Integration {
