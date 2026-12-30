@@ -55,6 +55,7 @@ async function renderCrawl() {
   $("crawlStatus").hidden = !running && !crawl;
   $("stopBtn").hidden = !running;
   $("pauseBtn").hidden = !running;
+  $("resumeBtn").hidden = running || !(crawl?.jobId && crawl.stopped);
   $("pauseBtn").textContent = crawl?.paused ? "Tiếp tục" : "Tạm dừng";
   if (!crawl) return;
   $("crawlBar").style.width = `${Math.round(((crawl.done ?? 0) / (crawl.max || 1)) * 100)}%`;
@@ -112,8 +113,16 @@ $("crawlBtn").addEventListener("click", async () => {
   await renderCrawl();
 });
 $("stopBtn").addEventListener("click", async () => {
-  if (!confirm("Dừng hẳn lượt quét này? Không thể tiếp tục: quét lại sẽ bắt đầu từ trang đầu.")) return;
+  if (!confirm("Dừng hẳn lượt quét này? Bạn vẫn có thể bấm Quét tiếp sau đó.")) return;
   await call("stopCrawl");
+});
+$("resumeBtn").addEventListener("click", async () => {
+  const { crawl } = await chrome.storage.session.get("crawl");
+  try {
+    await call("resumeScan", { jobId: crawl.jobId });
+    message("Đang quét tiếp trong tab mới. Có thể đóng popup, bot vẫn chạy.");
+  } catch (e) { message(e.message, false); }
+  await renderCrawl();
 });
 $("pauseBtn").addEventListener("click", async () => {
   const { crawl } = await chrome.storage.session.get("crawl");

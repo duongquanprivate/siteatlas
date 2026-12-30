@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { createSessionClient, isAdmin } from "../../../lib/supabase-server";
 import Sidebar from "../../../components/admin/Sidebar";
+import LiveRefresh from "../../../components/admin/LiveRefresh";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../../lib/env";
 import "../admin.css";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="adm">
       <Sidebar email={user!.email ?? ""} pending={count ?? 0} />
       <main className="adm-main">{children}</main>
+      <LiveRefresh url={SUPABASE_URL} anonKey={SUPABASE_ANON_KEY} />
     </div>
   );
 }

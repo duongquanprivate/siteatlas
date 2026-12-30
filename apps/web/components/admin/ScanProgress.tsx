@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { controlScan, listScanJobs, type ScanCommand } from "../../app/admin/scan-actions";
 import { ACTIVE, type ScanJob } from "../../lib/scan-jobs";
+import { SCAN_EVENT } from "./LiveRefresh";
 import Icon from "./Icon";
 const STALE_MS = 60_000; // extension báo còn sống mỗi 10 giây; quá lâu thì coi như đã tắt
 /** Tiến độ các lượt quét đang chạy: số trang đã quét trên tổng, Tạm dừng / Tiếp tục, Dừng hẳn. Không có lượt nào thì không hiện gì. */
@@ -33,6 +34,24 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
     const t = setInterval(tick, active ? 2000 : 10000);
     return () => { alive = false; clearInterval(t); };
   }, [refresh, active]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const p = (e as CustomEvent<{ eventType?: string; new?: Partial<ScanJob>; old?: { id?: number } }>).detail;
+      const row = p?.new;
+      if (p?.eventType === "DELETE" && p.old?.id) { setJobs((l) => l.filter((j) => j.id !== p.old!.id)); return; }
+      // Dòng mới có đủ cột (REPLICA IDENTITY mặc định gửi cả dòng với INSERT/UPDATE): ghép vào danh sách ngay
+      if (row?.id && row.status && (siteId === undefined || row.site_id === siteId)) {
+        setJobs((l) => {
+          const next = l.some((j) => j.id === row.id) ? l.map((j) => (j.id === row.id ? { ...j, ...row } as ScanJob : j)) : [row as ScanJob, ...l];
+          return next.slice(0, 8);
+        });
+        setNow(Date.now());
+        if (!ACTIVE.includes(row.status)) refresh(); // kết thúc: lấy lại danh sách đầy đủ và làm mới số liệu trang
+      } else refresh();
+    };
+    window.addEventListener(SCAN_EVENT, on);
+    return () => window.removeEventListener(SCAN_EVENT, on);
+  }, [refresh, siteId]);
   const send = async (id: number, c: ScanCommand) => {
     setError(null);
     const r = await controlScan(id, c);
@@ -43,6 +62,14 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
     if (armed !== id) { setArmed(id); setTimeout(() => setArmed((a) => (a === id ? null : a)), 4000); return; }
     setArmed(null);
     send(id, "stop");
+  };
+  // Quét tiếp: mở website kèm hash, extension kiểm tra các trang đã quét, chụp lại trang lỗi rồi quét phần còn lại
+  const resume = (j: ScanJob) => {
+    if (!j.site_url) return setError("Không tìm thấy địa chỉ website của lượt quét này.");
+    const u = new URL(j.site_url);
+    u.hash = `siteatlas-resume=${j.id}`;
+    if (!window.open(u.href, "_blank")) setError("Trình duyệt chặn mở tab mới. Hãy cho phép popup cho trang này.");
+    else setError(null);
   };
   if (!jobs.length) return null;
   return (
@@ -74,17 +101,26 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
                     <Icon name={paused ? "arrow" : "pause"} size={13} />{paused ? "Tiếp tục" : "Tạm dừng"}
                   </button>
                   <button type="button" className={`adm-btn sm ${armed === j.id ? "danger" : ""}`} disabled={j.status === "stopping"} onClick={() => stop(j.id)}
-                    title="Dừng hẳn, không tiếp tục được. Quét lại sẽ bắt đầu từ trang đầu.">
+                    title="Dừng hẳn lượt quét. Bạn vẫn có thể bấm Quét tiếp sau đó.">
                     <Icon name="stop" size={13} />{armed === j.id ? "Chạm lần nữa để dừng hẳn" : "Dừng hẳn"}
                   </button>
                 </div>
               )}
-              {stale && <div className="scan-actions"><button type="button" className="adm-btn sm" onClick={() => send(j.id, "dismiss")}>Đóng</button></div>}
+              {(stale || j.status === "stopped" || j.status === "error") && (
+                <div className="scan-actions">
+                  <button type="button" className="adm-btn sm primary" onClick={() => resume(j)}
+                    title="Kiểm tra lại các trang đã quét, chụp lại trang lỗi rồi quét tiếp phần còn lại">
+                    <Icon name="play" size={13} />Quét tiếp
+                  </button>
+                  {stale && <button type="button" className="adm-btn sm" onClick={() => send(j.id, "dismiss")}>Đóng</button>}
+                </div>
+              )}
             </div>
             <div className="scan-bar" role="progressbar" aria-valuenow={j.done} aria-valuemin={0} aria-valuemax={j.max}><i style={{ width: `${pct}%` }} /></div>
             <div className="scan-meta">
               <span><b>{j.done}</b>/{j.max} trang</span>
               {live && j.queued > 0 && <span>còn {j.queued} trong hàng</span>}
+              {!live && j.status !== "done" && j.queued > 0 && <span>còn {j.queued} trang chưa quét</span>}
               {j.skipped > 0 && <span>bỏ qua {j.skipped} trang trùng template</span>}
               {j.errors > 0 && <span className="e">{j.errors} lỗi</span>}
               {live && !stale && j.current && <span className="cur">{paused && j.status === "paused" ? "dừng trước" : "đang quét"} {j.current}</span>}

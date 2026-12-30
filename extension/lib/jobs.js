@@ -22,3 +22,7 @@ export async function readCommand(id) {
   if (!id) return null;
   try { return (await rest(`scan_jobs?select=command,status&id=eq.${id}`))?.[0] ?? null; } catch { return null; }
 }
+/** Đọc đầy đủ một lượt quét (gồm hàng đợi còn lại) để quét tiếp. */
+export async function readJob(id) {
+  try { return (await rest(`scan_jobs?select=*&id=eq.${Number(id)}`))?.[0] ?? null; } catch { return null; }
+}

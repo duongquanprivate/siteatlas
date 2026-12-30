@@ -7,23 +7,41 @@ async function adminDb() {
   if (!isAdmin(user)) throw new Error("Phiên đăng nhập hết hạn hoặc không có quyền admin. Đăng nhập lại.");
   return db;
 }
-/** Các lượt quét đang chạy và vừa kết thúc trong 10 phút (để thấy kết quả). Bảng chưa có thì trả mảng rỗng. */
+/**
+ * Các lượt quét cần hiển thị: đang chạy, vừa kết thúc trong 10 phút (để thấy kết quả), và lượt bị dừng/lỗi trong 24 giờ
+ * (để bấm "Quét tiếp"). Mỗi website chỉ hiện lượt mới nhất. Bảng chưa có thì trả mảng rỗng.
+ */
 export async function listScanJobs(siteId?: number): Promise<ScanJob[]> {
   try {
     const db = await adminDb();
-    const since = new Date(Date.now() - 10 * 60_000).toISOString();
-    let q = db.from("scan_jobs").select("*")
-      .or(`status.in.(running,paused,stopping),finished_at.gt.${since}`)
-      .order("started_at", { ascending: false }).limit(8);
+    const day = new Date(Date.now() - 24 * 3600_000).toISOString();
+    let q = db.from("scan_jobs").select("*, site:sites(url)")
+      .or(`status.in.(running,paused,stopping),finished_at.gt.${day}`)
+      .order("started_at", { ascending: false }).limit(30);
     if (Number.isInteger(siteId)) q = q.eq("site_id", siteId!);
     const { data, error } = await q;
-    return error ? [] : ((data ?? []) as ScanJob[]);
+    if (error) return [];
+    const recent = Date.now() - 10 * 60_000;
+    const seen = new Set<number | null>();
+    const out: ScanJob[] = [];
+    for (const r of (data ?? []) as (ScanJob & { site?: { url: string } | null })[]) {
+      if (seen.has(r.site_id)) continue;     // chỉ lượt mới nhất của mỗi website
+      seen.add(r.site_id);
+      const active = ["running", "paused", "stopping"].includes(r.status);
+      const finished = r.finished_at ? new Date(r.finished_at).getTime() : 0;
+      const resumable = (r.status === "stopped" || r.status === "error") && finished > Date.now() - 24 * 3600_000;
+      if (!active && !resumable && finished < recent) continue;
+      const { site, ...job } = r;
+      out.push({ ...job, site_url: site?.url ?? null });
+      if (out.length >= 8) break;
+    }
+    return out;
   } catch { return []; }
 }
 export type ScanCommand = "pause" | "run" | "stop" | "dismiss";
 /**
  * Gửi lệnh cho extension (nó đọc lệnh giữa hai bước quét).
- * pause = tạm dừng sau trang đang chụp, run = tiếp tục, stop = dừng hẳn (không tiếp tục được, quét lại sẽ chạy từ đầu),
+ * pause = tạm dừng sau trang đang chụp, run = tiếp tục, stop = dừng hẳn (vẫn có thể "Quét tiếp" sau đó),
  * dismiss = đóng một lượt bị treo (extension đã tắt).
  */
 export async function controlScan(id: number, command: ScanCommand): Promise<{ ok: true } | { ok: false; error: string }> {

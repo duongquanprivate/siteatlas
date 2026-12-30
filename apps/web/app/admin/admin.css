@@ -695,3 +695,11 @@ td .adm-del { margin-left: 0; }
 }
 .adm-steps { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; }
 .adm-steps code { font-weight: 600; }
+
+/* chỉ báo dữ liệu trực tiếp */
+.live-pill { position: fixed; right: 16px; bottom: 14px; z-index: 40; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(8px); font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--fg-2); pointer-events: none; }
+.live-pill i { width: 7px; height: 7px; border-radius: 50%; background: #bdb7aa; }
+.live-pill.live i { background: var(--ok); }
+.live-pill.busy { color: var(--brand); } .live-pill.busy i { background: var(--brand); animation: adm-pulse .8s infinite; }
+.live-pill.offline { color: var(--warn); } .live-pill.offline i { background: #d49a00; }
+@media (max-width: 860px) { .live-pill { bottom: 10px; right: 10px; } }

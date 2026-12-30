@@ -2,7 +2,7 @@ import { rest, signIn, signOut, getSession } from "./lib/supabase.js";
 import { attach, detach, captureFull, captureVisible, dismissCookies, setTiming, desktopOf, MOBILE } from "./lib/capture.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { scanApi } from "./lib/server.js";
-import { createJob, patchJob, readCommand } from "./lib/jobs.js";
+import { createJob, patchJob, readCommand, readJob } from "./lib/jobs.js";
 import { bareHost, findOrCreateSite, findSite, nextStateUrl, normalizeUrl, savePage } from "./lib/pool.js";
 import { robotsFor } from "./lib/robots.js";
 import { saveCopy } from "./lib/copy.js";
@@ -30,11 +30,14 @@ async function pageUrlOf(tabId) {
 }
 
 // ---- Điều khiển lượt quét: tiến độ ghi vào scan_jobs, lệnh Tạm dừng / Dừng hẳn đến từ popup hoặc trang admin ----
-// Tạm dừng có hiệu lực sau trang đang chụp. Dừng hẳn không tiếp tục được: quét lại sẽ chạy từ trang đầu.
+// Tạm dừng có hiệu lực sau trang đang chụp. Dừng hẳn kết thúc lượt quét; hàng đợi còn lại được lưu nên có thể "Quét tiếp" sau đó.
 let ctrl = null;
-async function beginCtrl(site, max) {
+async function beginCtrl(site, max, existingId = null) {
   if (ctrl) return false;                      // đã có một lượt quét khác đang điều khiển
-  ctrl = { id: await createJob({ siteId: site.id, host: bareHost(new URL(site.url).hostname), title: site.title, max }), stop: false, paused: false, state: "running", failed: null };
+  let id = existingId;
+  if (id) await patchJob(id, { status: "running", command: null, finished_at: null, error: null });   // quét tiếp: dùng lại đúng lượt cũ
+  else id = await createJob({ siteId: site.id, host: bareHost(new URL(site.url).hostname), title: site.title, max });
+  ctrl = { id, stop: false, paused: false, state: "running", failed: null };
   ctrl.beat = setInterval(() => patchJob(ctrl?.id, {}), 10000);   // báo còn sống để trang admin biết extension chưa bị tắt
   return true;
 }
@@ -102,10 +105,11 @@ async function reloadWait(tabId) {
  * với thời gian chờ lâu hơn, từ lần thứ 2 còn ép hiện nội dung bị ẩn bởi animation. Khi ảnh đạt: AI phân tích section,
  * chọn loại trang và tự duyệt. Tab phải đã attach debugger.
  */
-async function captureVerified(tabId, site, { url, title, pageId }) {
+async function captureVerified(tabId, site, { url, title, pageId, escalate = false }) {
   const cfg = await getSettings();
   const name = new URL(url).pathname;
-  let scale = cfg.delayScale, force = false, attempt = 0, res;
+  // escalate: trang này đã từng chụp lỗi, nên ngay lần đầu chờ lâu hơn và ép hiện nội dung bị ẩn
+  let scale = cfg.delayScale * (escalate ? 1.8 : 1), force = escalate, attempt = 0, res;
   try {
     for (;;) {
       setTiming({ scale, force });
@@ -249,13 +253,21 @@ async function runQueue(tabId, count, pages) {
   await log(`${queueStop ? "Đã dừng" : "Xong"} hàng đợi: ${ok}/${sites.length} website`);
   return { ok, total: sites.length };
 }
-const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+)|(scan)=(\d+)|(queue)=(\d+)x(\d+))$/;
+/** Quét tiếp một lượt đã dừng/lỗi/bị ngắt: kiểm tra trang đã quét, chụp lại trang lỗi rồi quét phần còn lại. */
+async function resumeJob(tabId, jobId) {
+  if (crawl || ctrl) throw new Error("Đang có một lượt quét khác chạy.");
+  const job = await readJob(jobId);
+  if (!job) throw new Error("Không tìm thấy lượt quét cần tiếp tục.");
+  await prepareTab(tabId);
+  await runCrawl(tabId, job.max, { closeTab: true, resume: { job } });
+}
+const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+)|(scan)=(\d+)|(queue)=(\d+)x(\d+)|(resume)=(\d+))$/;
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   const m = info.status === "complete" && tab.url?.match(AUTO);
   if (!m || recapturing.has(tabId)) return;
   recapturing.add(tabId);
   const pages = m[4] ? Number(m[5]) : m[6] ? Number(m[7]) : 0;
-  const job = m[1] ? recapture(tabId, Number(m[2])) : m[8] ? runQueue(tabId, Math.min(50, Math.max(1, Number(m[9]))), Math.min(100, Math.max(1, Number(m[10])))) : addByUrl(tabId, pages > 1 ? pages : 0);
+  const job = m[1] ? recapture(tabId, Number(m[2])) : m[11] ? resumeJob(tabId, Number(m[12])) : m[8] ? runQueue(tabId, Math.min(50, Math.max(1, Number(m[9]))), Math.min(100, Math.max(1, Number(m[10])))) : addByUrl(tabId, pages > 1 ? pages : 0);
   job
     .then(() => chrome.tabs.remove(tabId).catch(() => {}))
     .catch(async (e) => {
@@ -296,7 +308,26 @@ const sectionOf = (url) => {
   return parts.length <= 1 ? "/" : "/" + parts.slice(0, -1).join("/");
 };
 
-async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
+/** Kiểm tra các trang đã quét ở lượt trước: trang nào thiếu ảnh hoặc có section trống/lỗi thì cần chụp lại. */
+async function auditPages(rows, cfg) {
+  const bad = [];
+  for (const row of rows) {
+    if (await gate()) break;
+    const path = new URL(row.url).pathname;
+    const secs = [...(row.sections?.desktop ?? []), ...(row.sections?.mobile ?? [])];
+    let why = null;
+    if (!row.screenshot_path) why = "chưa có ảnh";
+    else if (secs.some((s) => s.quality && s.quality.status !== "ok")) why = secs.find((s) => s.quality && s.quality.status !== "ok").quality.reason || "section trống/lỗi";
+    else if (cfg.autoReview && secs.length && !secs.some((s) => s.quality)) {
+      // chưa được AI xem lần nào (lượt trước dừng giữa chừng hoặc tắt AI): nhờ AI kiểm tra ngay
+      try { const v = await scanApi("review", row.id); if (v.bad?.length) why = v.bad[0].reason || "section trống/lỗi"; }
+      catch (e) { await log(`AI chưa kiểm tra được ${path}: ${e.message}`, false); }
+    }
+    if (why) { bad.push(row); await log(`${path}: ${why}. Sẽ chụp lại`, false); }
+  }
+  return bad;
+}
+async function runCrawl(fromTabId, maxPages, { closeTab = false, resume = null } = {}) {
   const { tab: from, url: start } = await pageUrlOf(fromTabId);
   const cfg = await getSettings();
   const robots = await robotsFor(new URL(start).origin);
@@ -306,7 +337,7 @@ async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
 
   const tab = await chrome.tabs.create({ url: "about:blank", windowId: from.windowId, index: from.index + 1, active: true });
   crawl = { stop: false, tabId: tab.id };
-  await beginCtrl(site, maxPages);
+  await beginCtrl(site, maxPages, resume?.job.id ?? null);
   const queue = [{ url: start, depth: 0 }];
   const seen = new Set([start]);
   const perSection = new Map();
@@ -314,17 +345,52 @@ async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
   const fingerprints = new Map();   // thư mục cha -> các dấu vân tay cấu trúc của trang đã chụp
   const claimed = new Map();        // url -> chữ ký template đã giữ chỗ (để trả lại khi lỗi)
   let done = 0, errors = 0, skipped = 0;
+  const captured = new Map();   // quét tiếp: url đã có ảnh -> dòng pages
+  let harvest = false;          // lượt cũ không lưu hàng đợi: duyệt lại các trang đã chụp chỉ để lấy link
+  if (resume) {
+    const rows = (await rest(`pages?select=id,url,title,screenshot_path,sections&site_id=eq.${site.id}`).catch(() => [])) ?? [];
+    for (const r of rows) { const n = normalizeUrl(r.url); if (n && !new URL(r.url).hash.startsWith("#state-")) captured.set(n, r); }
+    const saved = (resume.job.queue ?? []).map(([u, d]) => ({ url: u, depth: d })).filter((q) => !captured.has(normalizeUrl(q.url) ?? q.url));
+    queue.length = 0;
+    if (saved.length) { queue.push(...saved); seen.clear(); for (const n of captured.keys()) seen.add(n); for (const q of saved) seen.add(q.url); }
+    else { queue.push({ url: start, depth: 0 }); harvest = true; }
+    done = Math.min(captured.size, maxPages);
+    errors = resume.job.errors ?? 0;
+    skipped = resume.job.skipped ?? 0;
+  }
   const status = (extra = {}) => {
-    patchJob(ctrl?.id, { done, errors, skipped, queued: queue.length, ...(extra.current ? { current: new URL(extra.current).pathname } : {}) });
+    patchJob(ctrl?.id, { done, errors, skipped, queued: queue.length, queue: queue.slice(0, 300).map((q) => [q.url, q.depth]), ...(extra.current ? { current: new URL(extra.current).pathname } : {}) });
     return setCrawl({
       running: true, paused: Boolean(ctrl?.paused), siteId: site.id, site: site.title, done, max: maxPages, queued: queue.length, errors, skipped, ...extra,
     });
   };
 
   await status({ current: start });
-  await log(`Bắt đầu crawl ${host} (tối đa ${maxPages} trang)`);
+  await log(resume ? `Quét tiếp ${host}: ${captured.size} trang đã có, ${queue.length} trang trong hàng đợi${harvest ? " (duyệt lại để lấy link)" : ""}` : `Bắt đầu crawl ${host} (tối đa ${maxPages} trang)`);
   try {
     await attach(tab.id);
+    if (resume) {
+      // Bước 1: kiểm tra các trang đã quét, chụp lại trang lỗi. Bước 2 (vòng lặp bên dưới): quét phần còn lại.
+      const toFix = await auditPages([...captured.values()], cfg);
+      await log(`Đã kiểm tra ${captured.size} trang: ${toFix.length} trang lỗi`, toFix.length === 0);
+      let fixed = 0;
+      for (const row of toFix) {
+        if (await gate()) break;
+        try {
+          await status({ current: row.url });
+          await waitForLoad(tab.id, row.url);
+          await sleep(Math.round(3000 * cfg.delayScale));
+          await dismissCookies(tab.id);
+          await captureVerified(tab.id, site, { url: row.url, title: row.title ?? "", pageId: row.id, escalate: true });
+          fixed++;
+        } catch (e) {
+          errors++;
+          await log(`Lỗi chụp lại ${new URL(row.url).pathname}: ${e.message}`, false);
+        }
+        await sleep(cfg.pageDelayMs);
+      }
+      if (toFix.length) await log(`Đã chụp lại ${fixed}/${toFix.length} trang lỗi. Quét tiếp phần còn lại`);
+    }
     while (queue.length && done < maxPages) {
       if (await gate()) break;        // tạm dừng thì đứng chờ ở đây; dừng hẳn thì thoát
       const { url, depth } = queue.shift();
@@ -352,7 +418,9 @@ async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
         }
         const known = fingerprints.get(dir) ?? [];
         const twin = fp.length >= MIN_BLOCKS && known.some((k) => similarity(k, fp) >= SAME_TEMPLATE);
-        if (twin) {
+        if (resume && captured.has(finalUrl)) {
+          // đã chụp tốt ở lượt trước: chỉ lấy link để đi tiếp
+        } else if (twin) {
           skipped++;
           await log(`Bỏ qua ${new URL(finalUrl).pathname}: cùng template với trang đã chụp trong ${dir}`);
         } else {
@@ -394,13 +462,14 @@ async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
     throw e;
   } finally {
     if (crawl?.stop && ctrl) ctrl.stop = true;
+    const jobId = ctrl?.id ?? null;
     const stopped = crawl?.stop || ctrl?.stop || false;
     await detach(tab.id);
     crawl = null;
     if (closeTab) await chrome.tabs.remove(tab.id).catch(() => {});
-    await setCrawl({ running: false, siteId: site.id, site: site.title, done, max: maxPages, errors, skipped, stopped, finishedAt: Date.now() });
+    await setCrawl({ running: false, siteId: site.id, site: site.title, done, max: maxPages, errors, skipped, stopped, jobId, finishedAt: Date.now() });
     await log(`${stopped ? "Đã dừng" : "Xong"} crawl ${host}: ${done} trang${skipped ? `, bỏ qua ${skipped} trang trùng template` : ""}${errors ? `, ${errors} lỗi` : ""}`);
-    await endCtrl({ done, errors, skipped });
+    await endCtrl({ done, errors, skipped, queued: queue.length, queue: queue.slice(0, 300).map((q) => [q.url, q.depth]) });
     if (done && !stopped) await finishSite(site, true);
   }
 }
@@ -432,6 +501,14 @@ const handlers = {
       await setCrawl({ running: false, error: e.message, finishedAt: Date.now() });
       await log(e.message, false);
     });
+    return true;
+  },
+  resumeScan: async ({ jobId }) => {
+    const job = await readJob(jobId);
+    if (!job) throw new Error("Không tìm thấy lượt quét cần tiếp tục.");
+    const [site] = (await rest(`sites?select=url&id=eq.${job.site_id}`)) ?? [];
+    if (!site) throw new Error("Website của lượt quét này không còn.");
+    await chrome.tabs.create({ url: `${site.url.split("#")[0]}#siteatlas-resume=${jobId}`, active: false });
     return true;
   },
   stopCrawl: async () => {
