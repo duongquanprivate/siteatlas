@@ -26,3 +26,16 @@ export async function readCommand(id) {
 export async function readJob(id) {
   try { return (await rest(`scan_jobs?select=*&id=eq.${Number(id)}`))?.[0] ?? null; } catch { return null; }
 }
+/** Lưu hàng đợi trang còn lại (bảng riêng để sự kiện realtime của scan_jobs luôn nhỏ). */
+export async function saveQueue(jobId, queue) {
+  if (!jobId) return;
+  try {
+    await rest("scan_job_queue?on_conflict=job_id", {
+      method: "POST", prefer: "resolution=merge-duplicates",
+      body: { job_id: jobId, queue, updated_at: new Date().toISOString() },
+    });
+  } catch { /* chưa có bảng (chưa chạy migration 0022): bỏ qua, quét tiếp sẽ duyệt lại để lấy link */ }
+}
+export async function readQueue(jobId) {
+  try { return (await rest(`scan_job_queue?select=queue&job_id=eq.${Number(jobId)}`))?.[0]?.queue ?? null; } catch { return null; }
+}

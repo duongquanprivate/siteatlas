@@ -12,6 +12,7 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
   const [jobs, setJobs] = useState<ScanJob[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [armed, setArmed] = useState<number | null>(null); // lượt đang chờ chạm lần 2 để dừng hẳn
+  const [open, setOpen] = useState<Record<number, boolean>>({}); // lượt đang mở nhật ký đầy đủ
   const [error, setError] = useState<string | null>(null);
   const prev = useRef<Record<number, string>>({});
   const refresh = useCallback(async () => {
@@ -117,8 +118,32 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
               )}
             </div>
             <div className="scan-bar" role="progressbar" aria-valuenow={j.done} aria-valuemin={0} aria-valuemax={j.max}><i style={{ width: `${pct}%` }} /></div>
+            {(j.activity || (j.steps?.length ?? 0) > 0) && (
+              <div className="scan-log">
+                {live && !stale && j.activity && <p className="scan-now"><i />{j.activity}</p>}
+                {(() => {
+                  const all = j.steps ?? [];
+                  const rows = open[j.id] ? all : all.slice(-5);
+                  return (
+                    <>
+                      <ol className={open[j.id] ? "full" : ""}>
+                        {rows.map(([t, lv, text], k) => (
+                          <li key={`${t}-${k}`} className={lv}><time>{new Date(t).toLocaleTimeString("vi-VN")}</time><span>{text}</span></li>
+                        ))}
+                      </ol>
+                      {all.length > 5 && (
+                        <button type="button" className="scan-more" onClick={() => setOpen((o) => ({ ...o, [j.id]: !o[j.id] }))}>
+                          {open[j.id] ? "Thu gọn nhật ký" : `Xem nhật ký đầy đủ (${all.length} bước)`}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
             <div className="scan-meta">
-              <span><b>{j.done}</b>/{j.max} trang</span>
+              <span><b>{j.done}</b>/{j.max} trang đã lưu</span>
+              {(j.reviewed ?? 0) > 0 && <span>{j.reviewed} trang AI đã duyệt xong</span>}
               {live && j.queued > 0 && <span>còn {j.queued} trong hàng</span>}
               {!live && j.status !== "done" && j.queued > 0 && <span>còn {j.queued} trang chưa quét</span>}
               {j.skipped > 0 && <span>bỏ qua {j.skipped} trang trùng template</span>}

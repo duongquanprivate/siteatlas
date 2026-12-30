@@ -1,5 +1,6 @@
 // Ghi website/trang vào Supabase, cùng cấu trúc với crawler (<pool>/<source>/<siteId>/<pageId>-desktop.jpg).
 import { rest, upload, removeFiles } from "./supabase.js";
+import { step } from "./report.js";
 
 export const bareHost = (h) => h.toLowerCase().replace(/^www\./, "");
 
@@ -67,6 +68,8 @@ export async function savePage(site, { url, title, desktop, mobile, pageId }) {
     });
   }
   const base = `${row.pool}/${site.source}/${site.id}/${row.id}`;
+  const nImgs = 1 + (mobile ? 1 : 0) + (desktop.sections?.length ?? 0) + (mobile?.sections?.length ?? 0);
+  step(`Đang tải ${nImgs} ảnh lên Supabase (${new URL(url).pathname})`);
   await upload(`${base}-desktop.jpg`, desktop.blob);
   if (mobile) await upload(`${base}-mobile.jpg`, mobile.blob);
   const sections = await saveSections(site, row.id, { desktop, mobile });
@@ -85,6 +88,7 @@ export async function savePage(site, { url, title, desktop, mobile, pageId }) {
     if (!/sections/i.test(e.message)) throw e;
     await rest(`pages?id=eq.${row.id}`, { method: "PATCH", body });
   }
+  step(`Đã lưu ${new URL(url).pathname} (${sections.desktop.length + sections.mobile.length} section)`, "ok");
   return { id: row.id, pool: row.pool, sections: sections.desktop.length + sections.mobile.length };
 }
 
@@ -95,6 +99,7 @@ async function saveSections(site, pageId, { desktop, mobile }) {
   for (const [key, letter, shot] of [["desktop", "d", desktop], ["mobile", "m", mobile]]) {
     for (const [i, s] of (shot?.sections ?? []).entries()) {
       const path = `${prefix}/${letter}-${String(i + 1).padStart(2, "0")}.jpg`;
+      step(`Tải ảnh section ${i + 1}/${(shot?.sections ?? []).length} (${key})`);
       await upload(path, s.blob);
       result[key].push({ i: i + 1, path, y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part, animations: s.animations ?? [] });
     }

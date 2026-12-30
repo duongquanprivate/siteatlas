@@ -1,6 +1,7 @@
 // Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): desktop (rộng chỉnh được, mặc định 1920px) và mobile 390px @2x.
 import { analyzeTab } from "./profile.js";
 import { collectAnimations } from "./animations.js";
+import { step } from "./report.js";
 /** Màn hình desktop giả lập theo chiều rộng (tỉ lệ 16:9, ví dụ 1920×1080). */
 export const desktopOf = (width = 1920) => ({ width, height: Math.round((width * 9) / 16), dsf: 1, mobile: false });
 export const DESKTOP = desktopOf();
@@ -151,11 +152,14 @@ export function planSections(items, pageHeight) {
 async function captureSections(tabId, dev, pageHeight) {
   const { result } = await send(tabId, "Runtime.evaluate", { expression: DETECT, returnByValue: true });
   const plan = planSections(result?.value?.items ?? [], pageHeight);
-  if (plan.length < 2) return []; // trang chỉ có một khối: ảnh toàn trang đã đủ
+  const tag = dev.mobile ? "Mobile" : "Desktop";
+  if (plan.length < 2) { step(`${tag}: trang chỉ có một khối, không chia section`); return []; } // ảnh toàn trang đã đủ
+  step(`${tag}: chia trang thành ${plan.length} section`);
   await send(tabId, "Runtime.evaluate", { expression: FREEZE });
   const out = [];
   try {
-    for (const s of plan) {
+    for (const [idx, s] of plan.entries()) {
+      step(`${tag}: section ${idx + 1}/${plan.length} (${s.heading || s.tag}): cuộn tới, chờ nội dung hiện`);
       // đi qua section theo từng màn hình để nội dung tải chậm kịp hiện
       for (let y = s.y; y < s.y + s.height; y += dev.height * 0.8) {
         await send(tabId, "Runtime.evaluate", { expression: `scrollTo(0, ${Math.round(y)})` });
@@ -164,6 +168,7 @@ async function captureSections(tabId, dev, pageHeight) {
       await wait(500);
       await send(tabId, "Runtime.evaluate", { expression: prepareScript(3000 * TIMING.scale), awaitPromise: true }).catch(() => {}); // ảnh trong vùng này phải tải xong rồi mới chụp
       // quét animation của phần tử trong vùng này khi hiệu ứng đang chạy, gắn với ảnh section
+      step(`${tag}: section ${idx + 1}/${plan.length}: quét animation và chụp ảnh`);
       const animations = await collectAnimations(send, tabId, s.y, s.y + s.height);
       const { data } = await send(tabId, "Page.captureScreenshot", {
         format: "jpeg", quality: 80, captureBeyondViewport: true,
@@ -186,6 +191,8 @@ function b64ToBlob(b64) {
 
 /** Chụp toàn trang ở kích thước thiết bị cho trước. Tab phải đã attach debugger. */
 export async function captureFull(tabId, dev) {
+  const tag = dev.mobile ? "Mobile" : "Desktop";
+  step(`${tag}: giả lập màn hình ${dev.width}×${dev.height}`);
   const { result } = await send(tabId, "Runtime.evaluate", { expression: "scrollY", returnByValue: true });
   await send(tabId, "Emulation.setDeviceMetricsOverride", {
     width: dev.width, height: dev.height, deviceScaleFactor: dev.dsf, mobile: dev.mobile,
@@ -193,13 +200,17 @@ export async function captureFull(tabId, dev) {
   if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   try {
     await wait(1500);
+    step(`${tag}: cuộn hết trang để tải ảnh và nội dung lazy-load`);
     await send(tabId, "Runtime.evaluate", { expression: scrollScript(), awaitPromise: true });
+    step(`${tag}: chờ ảnh và font tải xong`);
     await send(tabId, "Runtime.evaluate", { expression: prepareScript(6000 * TIMING.scale), awaitPromise: true }).catch(() => {});
-    if (TIMING.force) await send(tabId, "Runtime.evaluate", { expression: FORCE_ON }).catch(() => {});
+    if (TIMING.force) { step(`${tag}: ép hiện nội dung đang bị ẩn bởi animation`, "warn"); await send(tabId, "Runtime.evaluate", { expression: FORCE_ON }).catch(() => {}); }
     const m = await send(tabId, "Page.getLayoutMetrics");
     const size = m.cssContentSize ?? m.contentSize;
     const height = Math.max(dev.height, Math.min(Math.ceil(size.height), MAX_HEIGHT));
+    if (!dev.mobile) step("Desktop: phân tích font chữ, grid và công nghệ của website");
     const profile = dev.mobile ? null : await analyzeTab(send, tabId); // font, grid, công nghệ (chỉ cần một lần, ở desktop)
+    step(`${tag}: chụp toàn trang (cao ${height}px)`);
     const { data } = await send(tabId, "Page.captureScreenshot", {
       format: "jpeg", quality: 80, captureBeyondViewport: true,
       clip: { x: 0, y: 0, width: dev.width, height, scale: 1 },

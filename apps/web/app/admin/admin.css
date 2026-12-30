@@ -703,3 +703,18 @@ td .adm-del { margin-left: 0; }
 .live-pill.busy { color: var(--brand); } .live-pill.busy i { background: var(--brand); animation: adm-pulse .8s infinite; }
 .live-pill.offline { color: var(--warn); } .live-pill.offline i { background: #d49a00; }
 @media (max-width: 860px) { .live-pill { bottom: 10px; right: 10px; } }
+
+/* nhật ký trực tiếp: bot đang làm gì */
+.scan-log { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.scan-now { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.scan-now i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--brand); animation: adm-pulse 1s infinite; }
+.scan-log ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font: 500 12px/1.5 var(--mono); color: var(--muted); }
+.scan-log ol.full { max-height: 280px; overflow-y: auto; padding-right: 6px; }
+.scan-log li { display: flex; gap: 12px; min-width: 0; }
+.scan-log li time { flex: none; color: #aaa396; font-variant-numeric: tabular-nums; }
+.scan-log li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-log ol.full li span { white-space: normal; }
+.scan-log li.ok span { color: var(--ok); } .scan-log li.warn span { color: var(--warn); } .scan-log li.error span { color: var(--err); }
+.scan-log li:last-child span { color: var(--fg); }
+.scan-more { margin: 8px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 11.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; }
+.scan-more:hover { color: var(--brand); }
