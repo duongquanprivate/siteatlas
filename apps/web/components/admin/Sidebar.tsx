@@ -10,7 +10,10 @@ const GROUPS = [
     { href: "/admin/sites", label: "Website", icon: "globe" },
     { href: "/admin/pool", label: "Duyệt ảnh", icon: "images", badgeKey: "pending" },
   ] },
-  { label: "Cài đặt", items: [{ href: "/admin/integrations", label: "Kết nối", icon: "plug" }] },
+  { label: "Cài đặt", items: [
+    { href: "/admin/integrations", label: "Kết nối", icon: "plug" },
+    { href: "/admin/extension", label: "Chrome extension", icon: "puzzle" },
+  ] },
 ] as const;
 
 export default function Sidebar({ email, pending }: { email: string; pending: number }) {

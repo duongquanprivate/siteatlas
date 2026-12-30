@@ -9,3 +9,6 @@ data/
 # Build output không được nằm trong src
 packages/*/src/**/*.js
 packages/*/src/**/*.d.ts
+
+# Extension zip tạo khi build
+apps/web/private/

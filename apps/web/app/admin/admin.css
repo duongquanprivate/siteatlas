@@ -227,3 +227,42 @@ a.adm-stat:hover { background: #fcfcfd; }
   .adm-card-quick { opacity: 1; transform: none; }
 }
 @media (hover: none) { .adm-card-quick { opacity: 1; transform: none; } }
+
+/* extension page */
+.adm-ext-hero { display: grid; grid-template-columns: 300px 1fr; gap: 28px; align-items: center; padding: 24px; margin-bottom: 8px;
+  background: linear-gradient(135deg, #f1f2f8, #f7f4ee); border: 1px solid var(--line); border-radius: 14px; }
+.adm-ext-popup { display: flex; flex-direction: column; gap: 7px; padding: 0 0 12px; background: #f7f7f8; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 24px 50px -20px rgba(16,16,24,.35), 0 0 0 1px rgba(16,16,24,.08); transform: rotate(-2deg); font-size: 12px; }
+.adm-ext-popup .pp-head { display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+.adm-ext-popup .adm-logo { width: 22px; height: 22px; font-size: 11px; border-radius: 6px; }
+.adm-ext-popup b { display: block; font-weight: 600; }
+.adm-ext-popup small { display: block; color: var(--muted); font-size: 10.5px; }
+.adm-ext-popup .pp-site, .adm-ext-popup .pp-btn, .adm-ext-popup .pp-crawl { margin: 0 10px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.adm-ext-popup .pp-btn.dark { background: var(--fg); border-color: var(--fg); color: #fff; }
+.adm-ext-popup .pp-btn.dark small { color: #b9b9c2; }
+.adm-ext-popup .pp-bar { display: block; height: 5px; margin: 6px 0 4px; border-radius: 99px; background: #ececef; overflow: hidden; }
+.adm-ext-popup .pp-bar i { display: block; width: 60%; height: 100%; background: var(--ok); }
+.adm-ext-features { display: flex; flex-direction: column; gap: 16px; }
+.adm-ext-feature { display: flex; gap: 12px; }
+.adm-ext-feature .ic { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; background: #fff; border: 1px solid var(--line); color: var(--fg); }
+.adm-ext-feature b { font-size: 14px; }
+.adm-ext-feature p { margin: 2px 0 0; }
+.adm-steps { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.adm-steps li { display: flex; gap: 14px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.adm-steps .n { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--fg); color: #fff; font-weight: 600; font-size: 12px; }
+.adm-steps b { display: block; margin: 2px 0 4px; }
+.adm-steps p { margin: 0 0 10px; line-height: 1.55; }
+.adm-steps i { font-style: normal; font-weight: 600; color: var(--fg); }
+.adm-copy { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: #fcfcfd; }
+.adm-copy code { background: none; padding: 6px 10px; }
+.adm-copy button { height: 30px; padding: 0 10px; border: 0; border-left: 1px solid var(--line); background: var(--panel); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.adm-copy button:hover { background: var(--hover); }
+.adm-cols.eq { grid-template-columns: 1fr 1fr; }
+.adm-mini { margin: 12px 0 8px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; color: var(--fg-2); }
+.adm-faq { border-bottom: 1px solid var(--line-2); }
+.adm-faq:last-child { border-bottom: 0; }
+.adm-faq summary { padding: 13px 18px; font-weight: 550; cursor: pointer; list-style: none; display: flex; justify-content: space-between; }
+.adm-faq summary::after { content: "+"; color: var(--muted); font-size: 16px; }
+.adm-faq[open] summary::after { content: "–"; }
+.adm-faq p { margin: 0; padding: 0 18px 14px; line-height: 1.55; }
+@media (max-width: 1000px) { .adm-ext-hero, .adm-steps, .adm-cols.eq { grid-template-columns: 1fr; } .adm-ext-popup { max-width: 300px; } }

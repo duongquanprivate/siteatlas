@@ -9,7 +9,7 @@ export const metadata = { title: "Kết nối · Siteatlas Admin" };
 
 const UPCOMING = [
   { name: "Siteinspire", desc: "Nguồn website mới. Đang đăng nhập qua CLI trên máy chạy crawler.", mark: "Si", tone: "neutral" },
-  { name: "Chrome extension", desc: "Chụp và crawl ngay trên trình duyệt. Cài bằng Load unpacked thư mục extension/ trong repo.", mark: "Ex", tone: "neutral" },
+  { name: "Chrome extension", desc: "Chụp và crawl ngay trên trình duyệt. Tải và xem hướng dẫn cài ở mục Chrome extension.", mark: "Ex", tone: "neutral" },
   { name: "Gemini", desc: "AI của simulator và tagger. Cấu hình bằng GEMINI_API_KEY trên máy chạy bot.", mark: "G", tone: "blue" },
 ];
 
