@@ -70,3 +70,13 @@ export async function upload(path, blob) {
   });
   if (!r.ok) throw new Error(`Upload ảnh lỗi ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
+
+/** Xoá file trong bucket (bỏ qua lỗi: file mồ côi không ảnh hưởng dữ liệu). */
+export async function removeFiles(paths) {
+  if (!paths.length) return;
+  await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}`, {
+    method: "DELETE",
+    headers: await headers({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ prefixes: paths }),
+  }).catch(() => {});
+}

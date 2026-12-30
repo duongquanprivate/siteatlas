@@ -24,7 +24,7 @@ async function pageUrlOf(tabId) {
   return { tab, url };
 }
 
-// ---- Chụp trang hiện tại: desktop + mobile ----
+// ---- Chụp section của trang hiện tại: desktop + mobile ----
 async function capturePage(tabId) {
   const { tab, url } = await pageUrlOf(tabId);
   await attach(tabId);
@@ -33,7 +33,7 @@ async function capturePage(tabId) {
     const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
     const site = await findOrCreateSite(url, tab.title);
     const r = await savePage(site, { url, title: tab.title ?? "", desktop, mobile });
-    await log(`Đã chụp ${new URL(url).pathname}${mobile ? "" : " (không có mobile)"}`);
+    await log(`Đã chụp ${r.sections} section ${new URL(url).pathname}${mobile ? "" : " (không có mobile)"}`);
     return { ...r, siteId: site.id };
   } finally {
     await detach(tabId);
@@ -59,8 +59,8 @@ async function recapture(tabId, pageId) {
     const t = await chrome.tabs.get(tabId);
     const desktop = await captureFull(tabId, DESKTOP);
     const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
-    await savePage(site, { url: row.url, title: t.title ?? "", desktop, mobile, pageId: row.id });
-    await log(`Đã chụp lại ${new URL(row.url).pathname}${mobile ? "" : " (không có mobile)"}`);
+    const r = await savePage(site, { url: row.url, title: t.title ?? "", desktop, mobile, pageId: row.id });
+    await log(`Đã chụp lại ${r.sections} section ${new URL(row.url).pathname}${mobile ? "" : " (không có mobile)"}`);
   } finally {
     await detach(tabId);
   }
@@ -91,7 +91,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   job
     .then(() => chrome.tabs.remove(tabId).catch(() => {}))
     .catch(async (e) => {
-      await log(`${m[1] ? "Chụp lại" : "Thêm URL"} lỗi: ${e.message}`, false);
+      await log(`${m[1] ? "Chụp lại section" : "Thêm URL"} lỗi: ${e.message}`, false);
       chrome.action.setBadgeText({ text: "!" });
       chrome.action.setBadgeBackgroundColor({ color: "#d92d3a" });
     })

@@ -1,5 +1,5 @@
 // Ghi website/trang vào Supabase, cùng cấu trúc với crawler (<pool>/<source>/<siteId>/<pageId>-desktop.jpg).
-import { rest, upload } from "./supabase.js";
+import { rest, upload, removeFiles } from "./supabase.js";
 
 export const bareHost = (h) => h.toLowerCase().replace(/^www\./, "");
 
@@ -69,15 +69,40 @@ export async function savePage(site, { url, title, desktop, mobile, pageId }) {
   const base = `${row.pool}/${site.source}/${site.id}/${row.id}`;
   await upload(`${base}-desktop.jpg`, desktop.blob);
   if (mobile) await upload(`${base}-mobile.jpg`, mobile.blob);
-  await rest(`pages?id=eq.${row.id}`, {
-    method: "PATCH",
-    body: {
-      ...(title ? { title } : {}),
-      screenshot_path: `${base}-desktop.jpg`, width: desktop.width, height: desktop.height,
-      mobile_path: mobile ? `${base}-mobile.jpg` : null, mobile_height: mobile?.height ?? null,
-      captured_at: new Date().toISOString(),
-      phash: null, // ảnh mới: simulator sẽ tự tính lại khi cần lọc trùng
-    },
-  });
-  return { id: row.id, pool: row.pool };
+  const sections = await saveSections(site, row.id, { desktop, mobile });
+  const body = {
+    ...(title ? { title } : {}),
+    screenshot_path: `${base}-desktop.jpg`, width: desktop.width, height: desktop.height,
+    mobile_path: mobile ? `${base}-mobile.jpg` : null, mobile_height: mobile?.height ?? null,
+    captured_at: new Date().toISOString(),
+    phash: null, // ảnh mới: simulator sẽ tự tính lại khi cần lọc trùng
+  };
+  try {
+    await rest(`pages?id=eq.${row.id}`, { method: "PATCH", body: { ...body, sections } });
+  } catch (e) {
+    // Cột sections chưa được tạo (chưa chạy migration 0010): vẫn lưu ảnh toàn trang như cũ.
+    if (!/sections/i.test(e.message)) throw e;
+    await rest(`pages?id=eq.${row.id}`, { method: "PATCH", body });
+  }
+  return { id: row.id, pool: row.pool, sections: sections.desktop.length + sections.mobile.length };
+}
+
+/** Tải ảnh từng section lên <sections>/<siteId>/<pageId>/{d|m}-NN.jpg (không phụ thuộc pool), xoá file section cũ không còn dùng. */
+async function saveSections(site, pageId, { desktop, mobile }) {
+  const prefix = `sections/${site.id}/${pageId}`;
+  const result = { desktop: [], mobile: [] };
+  for (const [key, letter, shot] of [["desktop", "d", desktop], ["mobile", "m", mobile]]) {
+    for (const [i, s] of (shot?.sections ?? []).entries()) {
+      const path = `${prefix}/${letter}-${String(i + 1).padStart(2, "0")}.jpg`;
+      await upload(path, s.blob);
+      result[key].push({ i: i + 1, path, y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part });
+    }
+  }
+  try {
+    const [old] = await rest(`pages?select=sections&id=eq.${pageId}`);
+    const keep = new Set([...result.desktop, ...result.mobile].map((s) => s.path));
+    const prev = [...(old?.sections?.desktop ?? []), ...(old?.sections?.mobile ?? [])].map((s) => s.path);
+    await removeFiles(prev.filter((p) => !keep.has(p)));
+  } catch { /* chưa có cột sections hoặc chưa có dữ liệu cũ */ }
+  return result;
 }
