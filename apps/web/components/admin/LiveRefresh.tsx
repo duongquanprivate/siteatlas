@@ -6,7 +6,7 @@ import { createBrowserClient } from "@supabase/ssr";
 export const SCAN_EVENT = "siteatlas:scan-changed";
 /** Sự kiện báo trình duyệt (bot) hoặc lệnh thay đổi: danh sách bot và ô chọn "Chạy trên" nghe để cập nhật ngay. */
 export const BOT_EVENT = "siteatlas:bots-changed";
-const TABLES = ["sites", "pages", "scan_jobs", "app_settings", "bots", "bot_commands"] as const;
+const TABLES = ["sites", "pages", "scan_jobs", "app_settings", "bots", "bot_commands", "analyst_events"] as const;
 const MIN_GAP = 2500;   // làm mới dữ liệu tối đa mỗi 2,5 giây dù có nhiều thay đổi liên tiếp (đang quét ghi rất nhiều dòng)
 const QUIET = 700;      // gom các thay đổi dồn dập: đợi yên 0,7 giây rồi mới làm mới
 /**

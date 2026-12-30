@@ -8,6 +8,7 @@ import Status from "../../../../../components/admin/Status";
 import SiteProfile from "../../../../../components/admin/SiteProfile";
 import BrandVoice from "../../../../../components/admin/BrandVoice";
 import RunScanButton from "../../../../../components/admin/RunScanButton";
+import AnalystActivity from "../../../../../components/admin/AnalystActivity";
 import ScanProgress from "../../../../../components/admin/ScanProgress";
 import SiteAnalysis from "../../../../../components/admin/SiteAnalysis";
 import DeleteSiteButton from "../../../../../components/admin/DeleteSiteButton";
@@ -47,6 +48,7 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         <div className="adm-stat"><span className="label">Đã duyệt</span><b>{by("qualified")}</b></div>
       </section>
       <ScanProgress siteId={site.id} />
+      <AnalystActivity siteId={site.id} />
       <SiteAnalysis siteId={site.id} title={site.title} url={site.url} initial={((site as { ai_analysis?: unknown }).ai_analysis ?? null) as never} hasImages={list.some((p) => p.screenshot_path)} />
       <BrandVoice siteId={site.id} initial={((site as { voice?: unknown }).voice ?? null) as never} pagesWithCopy={copyCount ?? 0} />
       <SiteProfile profile={(site as { profile?: unknown }).profile as never} />

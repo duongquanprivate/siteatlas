@@ -46,6 +46,13 @@ async function rpc<T = any>(fn: string, args: Record<string, unknown>, ctx: Ctx)
   if (/Could not find the function|does not exist/.test(error.message)) throw new ToolError("The analyst functions are missing in the database: run migration 0024_analyst_mcp.sql.");
   throw new Error(error.message);
 }
+/** Ghi một dòng vào nhật ký của website (hiện trên trang website trong admin). Lỗi ghi nhật ký không được làm hỏng việc chính. */
+async function note(ctx: Ctx, e: { siteId: number; pageId?: number | null; kind?: TaskKind | null; stage: string; level?: "info" | "ok" | "warn" | "error"; message: string; data?: Record<string, unknown> }) {
+  try {
+    await rpc("analyst_log", { p_site_id: e.siteId, p_page_id: e.pageId ?? null, p_kind: e.kind ?? null, p_stage: e.stage, p_level: e.level ?? "info", p_message: e.message, p_data: e.data ?? null }, ctx);
+  } catch { /* chưa chạy migration 0025 hoặc lỗi mạng: bỏ qua */ }
+}
+const KIND_VI: Record<TaskKind, string> = { site_analysis: "phân tích website", brand_voice: "giọng văn thương hiệu", section_analysis: "phân loại section" };
 // ---- dữ liệu cần cho từng loại việc ----
 interface SitePage { id: number; url: string; title: string | null; page_type: string | null; depth: number; screenshot_path: string | null; width: number | null; height: number | null; mobile_path: string | null; mobile_height: number | null; copy: PageCopy | null }
 interface SiteData { site: { id: number; title: string; url: string; ai_analysis: any; voice: any; profile: any }; tags: { category: string; name: string }[]; pages: SitePage[] }
@@ -83,7 +90,7 @@ async function sectionImage(path: string) {
 }
 const rubricText = (kind: TaskKind) => {
   const r = RUBRICS[kind];
-  return [`ROLE\n${r.role}`, `RULES\n${r.rules.map((x) => `- ${x}`).join("\n")}`, `OUTPUT SCHEMA (JSON Schema)\n${JSON.stringify(r.schema)}`].join("\n\n");
+  return [`ROLE\n${r.role}`, `RULES\n${r.rules.map((x) => `- ${x}`).join("\n")}`, `PROGRESS\nThe admin watches this website's activity log. Call report_progress (same site_id / page_id) with one short sentence at the start of each step, e.g. "Reading the homepage", "Writing the style description".`, `OUTPUT SCHEMA (JSON Schema)\n${JSON.stringify(r.schema)}`].join("\n\n");
 };
 async function claim(kind: TaskKind, target: number, force: boolean, ctx: Ctx) {
   const c = await rpc<{ ok: boolean; leased_by?: string; leased_until?: string }>("analyst_claim", { p_kind: kind, p_target: target, p_force: force }, ctx);
@@ -152,6 +159,27 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "report_progress",
+    title: "Báo tiến độ",
+    description:
+      "Tell the Siteatlas admin what you are doing right now on a website, so the project's activity log shows your progress live (e.g. \"Reading the pricing page\", \"Drafting the style description\"). Call it at the start of each major step of a task and when you hit a problem. Pass `site_id` (or `page_id` for section_analysis). Optional `step` / `total_steps` show as a counter. Cheap and has no side effects on the data.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message: { type: "string", description: "One short sentence about what you are doing now (any language, max 200 characters)." },
+        site_id: { type: "integer" },
+        page_id: { type: "integer", description: "Use instead of site_id when working on section_analysis." },
+        kind: { ...KIND_ENUM, description: "Which kind of task this belongs to." },
+        step: { type: "integer", minimum: 0 },
+        total_steps: { type: "integer", minimum: 1 },
+        level: { type: "string", enum: ["info", "warn", "error"], default: "info", description: "Use warn/error for problems you want the admin to see." },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: "submit_result",
     title: "Nạp kết quả phân tích",
     description:
@@ -174,6 +202,7 @@ export const TOOLS = [
 export const INSTRUCTIONS =
   "Siteatlas is a library of captured websites (full-page screenshots, section images, real page copy). This server hands YOU analysis work so the analysis runs on your tokens and the results are saved back into Siteatlas. " +
   "Workflow: list_work (see what is missing) → get_task (claim one item, receive the rules, output schema and data) → analyse it yourself → submit_result (Siteatlas validates and saves). Repeat for the next item. " +
+  "Every website has an activity log that the admin watches: call report_progress with a short sentence at the start of each major step and whenever you hit a problem, so they can see how far you are. " +
   "Kinds: site_analysis (what a website is, industry, design style), brand_voice (the brand's writing voice, from real copy), section_analysis (classify page sections). " +
   "Rules: use only the data you are given or can verify; copy quotes verbatim; follow the language each field asks for (many fields are Vietnamese); never fabricate. If submit_result reports problems, fix exactly those and resubmit. " +
   "If you cannot see inline images, call get_task with images='urls' and open the URLs.";
@@ -182,6 +211,7 @@ export async function callAnalystTool(name: string, args: Record<string, unknown
     case "list_work": return listWork(args, ctx);
     case "get_task": return getTask(args, ctx);
     case "get_page_image": return getPageImage(args, ctx);
+    case "report_progress": return reportProgress(args, ctx);
     case "submit_result": return submitResult(args, ctx);
     default: throw new ToolError(`Unknown tool: ${name}`);
   }
@@ -218,6 +248,7 @@ async function getTask(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult
     const picked = sitePagesForImages(d);
     if (!picked.length) throw new ToolError("This website has no screenshots yet, so it cannot be analysed. Capture it with the Siteatlas extension first.");
     await claim(kind, siteId, force, ctx);
+    await note(ctx, { siteId, kind, stage: "claimed", message: `${ctx.client} nhận việc ${KIND_VI[kind]} (${picked.length} trang ảnh) cho ${d.site.title}` });
     const images: Content[] = [];
     const shown: SitePage[] = [];
     if (inline) {
@@ -247,6 +278,7 @@ async function getTask(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult
   const { corpus, used } = buildCorpus(d);
   if (!used) throw new ToolError("This website has no collected copy yet. Re-scan it with the latest Siteatlas extension.");
   await claim(kind, siteId, force, ctx);
+  await note(ctx, { siteId, kind, stage: "claimed", message: `${ctx.client} nhận việc ${KIND_VI[kind]} (${used} trang chữ) cho ${d.site.title}` });
   const context = [`Website: ${d.site.title}`, `URL: ${d.site.url}`, d.site.ai_analysis?.summary && `What the website is: ${d.site.ai_analysis.summary}`].filter(Boolean).join("\n");
   const text = [`TASK: brand_voice for website #${siteId} (${used} page(s) of copy)`, rubricText(kind), `DATA\n${context}\n\n===== REAL TEXT ON THE WEBSITE =====\n${corpus}`, `WHEN DONE\nCall ${JSON.stringify(submit)}`].join("\n\n");
   return { content: [{ type: "text", text }], structuredContent: { kind, site_id: siteId, pages_used: used, output_schema: RUBRICS[kind].schema, submit } };
@@ -266,6 +298,7 @@ async function getSectionTask(a: Record<string, unknown>, ctx: Ctx, o: { inline:
   if (!todo.length) throw new ToolError("No pending sections on this page.");
   await claim("section_analysis", pageId, o.force, ctx);
   const batch = todo.slice(0, int(a.limit, SECTION_BATCH, 1, 10));
+  await note(ctx, { siteId: d.site.id, pageId, kind: "section_analysis", stage: "claimed", message: `${ctx.client} nhận ${batch.length}/${todo.length} section chưa phân loại của trang ${pathOf(d.page.url)}` });
   const content: Content[] = [];
   const listing: string[] = [];
   for (const { device, s } of batch) {
@@ -293,11 +326,12 @@ async function getSectionTask(a: Record<string, unknown>, ctx: Ctx, o: { inline:
 async function getPageImage(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult> {
   const pageId = id(a.page_id, "page_id");
   const device = a.device === "mobile" ? "mobile" : "desktop";
-  const d = await rpc<{ page: any } | null>("analyst_get_page", { p_page_id: pageId }, ctx);
+  const d = await rpc<{ page: any; site: { id: number } } | null>("analyst_get_page", { p_page_id: pageId }, ctx);
   if (!d?.page) throw new ToolError(`Page #${pageId} not found.`);
   const path = device === "mobile" ? d.page.mobile_path : d.page.screenshot_path;
   if (!path) throw new ToolError(`This page has no ${device} screenshot.`);
   const img = await sliceImage(path, device, int(a.slice, 0, 0, 1000));
+  await note(ctx, { siteId: d.site.id, pageId, stage: "viewing", message: `${ctx.client} xem ảnh trang ${pathOf(d.page.url)} (${device}, đoạn ${int(a.slice, 0, 0, 1000) + 1}/${img.slices})` });
   const height = device === "mobile" ? d.page.mobile_height : d.page.height;
   return {
     content: [
@@ -311,26 +345,57 @@ function resultOf(v: unknown): unknown {
   if (typeof v !== "string") return v;
   try { return JSON.parse(v); } catch { throw new ToolError("`result` is a string that is not valid JSON. Send a JSON object."); }
 }
+/** Website (và trang) mà một lệnh thuộc về, để ghi đúng vào nhật ký của website đó. */
+async function whereOf(a: Record<string, unknown>, ctx: Ctx, kind?: TaskKind | null): Promise<{ siteId: number; pageId: number | null }> {
+  if (a.page_id !== undefined && (kind === "section_analysis" || a.site_id === undefined)) {
+    const pageId = id(a.page_id, "page_id");
+    const d = await rpc<{ site: { id: number } } | null>("analyst_get_page", { p_page_id: pageId }, ctx);
+    if (!d?.site) throw new ToolError(`Page #${pageId} not found.`);
+    return { siteId: d.site.id, pageId };
+  }
+  return { siteId: id(a.site_id, "site_id"), pageId: null };
+}
+async function reportProgress(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult> {
+  const message = typeof a.message === "string" ? a.message.trim().slice(0, 200) : "";
+  if (!message) throw new ToolError("message is required.");
+  if (a.site_id === undefined && a.page_id === undefined) throw new ToolError("Pass site_id (or page_id for section_analysis).");
+  const w = await whereOf(a, ctx, isTaskKind(a.kind) ? a.kind : null);
+  const step = a.step === undefined ? null : int(a.step, 0, 0, 1000);
+  const total = a.total_steps === undefined ? null : int(a.total_steps, 1, 1, 1000);
+  const level = a.level === "warn" || a.level === "error" ? a.level : "info";
+  const counter = step !== null && total !== null ? `[${step}/${total}] ` : "";
+  await rpc("analyst_log", {
+    p_site_id: w.siteId, p_page_id: w.pageId, p_kind: isTaskKind(a.kind) ? a.kind : null, p_stage: "progress", p_level: level,
+    p_message: `${counter}${message}`, p_data: step !== null || total !== null ? { step, total } : null,
+  }, ctx);
+  return json({ ok: true, logged: true });
+}
 async function submitResult(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult> {
   const kind = kindOf(a.kind);
   const model = modelLabel(ctx, a.model);
   a = { ...a, result: resultOf(a.result) };
+  const w = await whereOf(a, ctx, kind);
+  const log = (stage: string, level: "info" | "ok" | "warn" | "error", message: string) => note(ctx, { siteId: w.siteId, pageId: w.pageId, kind, stage, level, message });
   try {
     if (kind === "section_analysis") {
-      const pageId = id(a.page_id, "page_id");
+      const pageId = w.pageId!;
       const items = normalizeSections(a.result, { model });
       const r = await rpc<{ saved: number; skipped: { device: string; index: number; reason: string }[] }>("analyst_save_sections", { p_page_id: pageId, p_items: items, p_force: false }, ctx);
       const page = await rpc<{ page: any } | null>("analyst_get_page", { p_page_id: pageId }, ctx);
       const remaining = (["desktop", "mobile"] as const).reduce(
         (n, dv) => n + ((page?.page?.sections?.[dv] ?? []) as any[]).filter((s) => !s.analysis?.kind && !s.analysis?.edited).length, 0);
+      await log("saved", "ok", `Đã lưu ${r.saved} section của trang ${pathOf(page?.page?.url ?? "")}${r.skipped.length ? `, bỏ qua ${r.skipped.length}` : ""}, còn ${remaining} chưa phân loại`);
       return json({ ok: true, kind, page_id: pageId, saved: r.saved, skipped: r.skipped, remaining_pending: remaining, next_step: remaining ? `Call get_task { kind: "section_analysis", page_id: ${pageId} } for the rest.` : "This page is done. Call list_work for the next page." });
     }
-    const siteId = id(a.site_id, "site_id");
+    const siteId = w.siteId;
     const d = await loadSite(siteId, ctx);
     if (kind === "site_analysis") {
       const analysis = normalizeSiteAnalysis(a.result, { pagesUsed: sitePagesForImages(d).length, model });
       const r = await rpc<{ ok: boolean; reason?: string }>("analyst_save_site", { p_site_id: siteId, p_field: "ai_analysis", p_value: analysis, p_force: false }, ctx);
-      if (!r.ok) return json({ ok: false, reason: r.reason, message: "A human edited this analysis, so it was not overwritten." });
+      if (!r.ok) {
+        await log("skipped", "warn", "Không ghi đè phân tích vì người dùng đã sửa tay");
+        return json({ ok: false, reason: r.reason, message: "A human edited this analysis, so it was not overwritten." });
+      }
       // Gắn tag để bộ lọc và MCP tra cứu dùng được. Lỗi tag không làm mất kết quả đã lưu.
       const tags = [
         ...analysis.style_tags.map((name) => ({ category: "style", name })),
@@ -338,16 +403,25 @@ async function submitResult(a: Record<string, unknown>, ctx: Ctx): Promise<ToolR
         ...[analysis.industry, ...analysis.industry_tags].filter(Boolean).map((name) => ({ category: "subject", name })),
       ];
       const tagged = await rpc<number>("analyst_sync_tags", { p_site_id: siteId, p_tags: tags }, ctx).catch(() => null);
+      await log("saved", "ok", `Đã lưu phân tích website: ${analysis.industry} · ${analysis.site_type}${tagged ? `, gắn ${tagged} tag` : ""}`);
       return json({ ok: true, kind, site_id: siteId, saved: analysis, tags_linked: tagged, next_step: "Call list_work for the next website." });
     }
     const { corpus, used } = buildCorpus(d);
     if (!used) throw new ToolError("This website has no collected copy.");
     const { voice, dropped_quotes } = normalizeBrandVoice(a.result, { corpus, pagesUsed: used, model });
     const r = await rpc<{ ok: boolean; reason?: string }>("analyst_save_site", { p_site_id: siteId, p_field: "voice", p_value: voice, p_force: false }, ctx);
-    if (!r.ok) return json({ ok: false, reason: r.reason, message: "A human edited this voice profile, so it was not overwritten." });
+    if (!r.ok) {
+      await log("skipped", "warn", "Không ghi đè giọng văn vì người dùng đã sửa tay");
+      return json({ ok: false, reason: r.reason, message: "A human edited this voice profile, so it was not overwritten." });
+    }
+    await log("saved", "ok", `Đã lưu giọng văn thương hiệu (${voice.sample_phrases.length} câu trích đã kiểm chứng${dropped_quotes ? `, loại ${dropped_quotes} câu không khớp` : ""})`);
     return json({ ok: true, kind, site_id: siteId, saved: voice, dropped_quotes, next_step: "Call list_work for the next website." });
   } catch (e) {
-    if (e instanceof RubricError) throw new ToolError(e.message);
+    if (e instanceof RubricError) {
+      const first = e.message.split("\n").slice(1, 3).map((l) => l.replace(/^- /, "")).join("; ");
+      await log("rejected", "warn", `Kết quả bị từ chối, AI cần sửa và gửi lại: ${first}`.slice(0, 300));
+      throw new ToolError(e.message);
+    }
     throw e;
   }
 }

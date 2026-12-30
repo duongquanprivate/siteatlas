@@ -5,6 +5,7 @@ import { TOOLS } from "../../../../lib/mcp/tools";
 import { PAGE_TYPE_LABEL } from "../../../../lib/page-types";
 import { fmtDate } from "../../../../lib/format";
 import { revokeConnection } from "../../mcp-actions";
+import AnalystActivity from "../../../../components/admin/AnalystActivity";
 import McpPlayground from "../../../../components/admin/McpPlayground";
 import DataCoverage, { type Stats, type Todo } from "../../../../components/admin/DataCoverage";
 
@@ -105,6 +106,7 @@ export default async function McpPage() {
         </p>
         <CopyText text={ANALYST_PROMPT} />
       </section>
+      <AnalystActivity limit={20} />
       <h2 className="adm-h2">Cách AI chọn đúng ảnh</h2>
       <section className="adm-panel">
         <ol className="adm-steps">
