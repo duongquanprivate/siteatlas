@@ -14,7 +14,7 @@ export const metadata = { title: "MCP · Siteatlas Admin" };
 const URL_ = `${process.env.SITE_URL ?? "https://markdao.site"}/api/mcp`;
 
 const ANALYST_URL = `${process.env.SITE_URL ?? "https://markdao.site"}/api/mcp/analyst`;
-const ANALYST_PROMPT = "Dùng Siteatlas Analyst: gọi list_work, lấy lần lượt từng việc bằng get_task, tự phân tích rồi nạp kết quả bằng submit_result. Làm tới khi hết việc hoặc làm được 10 việc.";
+const ANALYST_PROMPT = "Dùng Siteatlas Analyst làm liên tục: gọi get_task với {} để nhận việc kế tiếp, tự phân tích, nạp kết quả bằng submit_result, rồi gọi get_task tiếp. Không dừng giữa chừng, không hỏi lại tôi, chỉ dừng khi get_task báo QUEUE EMPTY.";
 const CLIENTS: { name: string; where: string; code: string }[] = [
   { name: "Kiro", where: "~/.kiro/settings/mcp.json (Cmd+Shift+P → Kiro: Open user MCP config)", code: JSON.stringify({ mcpServers: { siteatlas: { url: URL_ } } }, null, 2) },
   { name: "Cursor", where: "~/.cursor/mcp.json", code: JSON.stringify({ mcpServers: { siteatlas: { url: URL_ } } }, null, 2) },

@@ -52,6 +52,12 @@ async function note(ctx: Ctx, e: { siteId: number; pageId?: number | null; kind?
     await rpc("analyst_log", { p_site_id: e.siteId, p_page_id: e.pageId ?? null, p_kind: e.kind ?? null, p_stage: e.stage, p_level: e.level ?? "info", p_message: e.message, p_data: e.data ?? null }, ctx);
   } catch { /* chưa chạy migration 0025 hoặc lỗi mạng: bỏ qua */ }
 }
+const CONTINUE = "NEXT ACTION: call get_task with {} right now to take the next item. Keep repeating get_task → analyse → submit_result until get_task says QUEUE EMPTY. Do not stop, summarise or ask the user between items.";
+async function queueCounts(ctx: Ctx) {
+  const rows = await Promise.all(TASK_KINDS.map(async (k) => [k, (await rpc<{ total: number }>("analyst_work", { p_kind: k, p_query: null, p_redo: false, p_lim: 1, p_off: 0 }, ctx)).total] as const));
+  return Object.fromEntries(rows) as Record<TaskKind, number>;
+}
+const queueLine = (q: Record<TaskKind, number>) => `${q.site_analysis} website(s) to analyse, ${q.brand_voice} brand voice(s), ${q.section_analysis} page(s) with unclassified sections`;
 const KIND_VI: Record<TaskKind, string> = { site_analysis: "phân tích website", brand_voice: "giọng văn thương hiệu", section_analysis: "phân loại section" };
 // ---- dữ liệu cần cho từng loại việc ----
 interface SitePage { id: number; url: string; title: string | null; page_type: string | null; depth: number; screenshot_path: string | null; width: number | null; height: number | null; mobile_path: string | null; mobile_height: number | null; copy: PageCopy | null }
@@ -123,20 +129,19 @@ export const TOOLS = [
     name: "get_task",
     title: "Nhận một việc",
     description:
-      "Claim one work item and get everything needed to do it: the role, the rules, the exact JSON output schema and the data (screenshots of the website's pages, or the website's real copy, or the section images). The item is reserved for you for 20 minutes so another AI does not duplicate it. Do the analysis yourself with your own reasoning (you may also browse the live site to verify facts), then send the answer with submit_result. `site_analysis` and `brand_voice` take `site_id`; `section_analysis` takes `page_id` and returns up to 6 pending sections per call, so call it repeatedly until none are left.",
+      "THE MAIN LOOP TOOL. Call it with `{}` (no arguments) to claim the next open work item automatically (optionally pass only `kind` to restrict to one kind); it returns \"QUEUE EMPTY\" when everything is done. Pass `site_id` / `page_id` only to pick a specific item from list_work. It claims one work item and returns everything needed to do it: the role, the rules, the exact JSON output schema and the data (screenshots of the website's pages, or the website's real copy, or the section images). The item is reserved for you for 20 minutes so another AI does not duplicate it. Do the analysis yourself with your own reasoning (you may also browse the live site to verify facts), then send the answer with submit_result. `site_analysis` and `brand_voice` take `site_id`; `section_analysis` takes `page_id` and returns up to 6 pending sections per call. After each submit_result, call get_task with `{}` again and keep going until it says the queue is empty; do not stop or ask the user in between.",
     inputSchema: {
       type: "object",
       properties: {
-        kind: KIND_ENUM,
-        site_id: { type: "integer", description: "For site_analysis and brand_voice (from list_work)." },
-        page_id: { type: "integer", description: "For section_analysis (from list_work)." },
+        kind: { ...KIND_ENUM, description: "Optional. Omit to take the next item of any kind; with site_id / page_id it says which kind that item is." },
+        site_id: { type: "integer", description: "Optional, for site_analysis and brand_voice: a specific website from list_work. Omit to get the next open one." },
+        page_id: { type: "integer", description: "Optional, for section_analysis: a specific page from list_work. Omit to get the next open one." },
         device: { type: "string", enum: ["desktop", "mobile"], description: "section_analysis only: restrict to one device." },
         limit: { type: "integer", minimum: 1, maximum: 10, default: SECTION_BATCH, description: "section_analysis only: how many sections to return." },
         images: { type: "string", enum: ["inline", "urls"], default: "inline", description: "inline = attach the images to this result; urls = only return public image URLs (use when you cannot see inline images, then open the URLs)." },
         redo: { type: "boolean", default: false, description: "Work on an item that already has an AI result." },
         force: { type: "boolean", default: false, description: "Take over an item that another AI has claimed." },
       },
-      required: ["kind"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -201,7 +206,7 @@ export const TOOLS = [
 ] as const;
 export const INSTRUCTIONS =
   "Siteatlas is a library of captured websites (full-page screenshots, section images, real page copy). This server hands YOU analysis work so the analysis runs on your tokens and the results are saved back into Siteatlas. " +
-  "Workflow: list_work (see what is missing) → get_task (claim one item, receive the rules, output schema and data) → analyse it yourself → submit_result (Siteatlas validates and saves). Repeat for the next item. " +
+  "YOU MUST WORK IN A LOOP until the queue is empty: get_task with {} (claims the next item and returns rules, output schema and data) → analyse it yourself → submit_result (Siteatlas validates and saves) → immediately get_task with {} again. Stop only when get_task answers QUEUE EMPTY, when the user tells you to stop, or when you cannot continue (then say what is left). Do not stop after one item, do not summarise or ask for confirmation between items. list_work is optional, only to see what is open. " +
   "Every website has an activity log that the admin watches: call report_progress with a short sentence at the start of each major step and whenever you hit a problem, so they can see how far you are. " +
   "Kinds: site_analysis (what a website is, industry, design style), brand_voice (the brand's writing voice, from real copy), section_analysis (classify page sections). " +
   "Rules: use only the data you are given or can verify; copy quotes verbatim; follow the language each field asks for (many fields are Vietnamese); never fabricate. If submit_result reports problems, fix exactly those and resubmit. " +
@@ -226,14 +231,38 @@ async function listWork(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResul
     const all = await Promise.all(TASK_KINDS.map(async (k) => [k, await one(k, 3, 0)] as const));
     return json({
       overview: Object.fromEntries(all.map(([k, r]) => [k, { open: r.total, claimed_by_others: r.leased_by_others, next: r.items, how: hint(k) }])),
-      next_step: "Pick a kind and call list_work with it, or call get_task directly on one of the `next` items.",
+      next_step: "Call get_task with {} to start; it claims the next item for you.",
     });
   }
   const kind = kindOf(a.kind);
   const r = await one(kind, int(a.limit, 10, 1, 50), int(a.offset, 0, 0, 100000));
-  return json({ kind, open: r.total, claimed_by_others: r.leased_by_others, items: r.items, how: hint(kind), next_step: r.items.length ? `Call ${hint(kind)} for an item.` : "Nothing open for this kind." });
+  return json({ kind, open: r.total, claimed_by_others: r.leased_by_others, items: r.items, how: hint(kind), next_step: r.items.length ? "Call get_task with {} (or { kind }) to claim the next item." : "Nothing open for this kind." });
 }
+/** Việc kế tiếp: không cần AI chọn id. Bỏ qua item vừa bị AI khác giữ chỗ. Hết việc thì báo QUEUE EMPTY. */
 async function getTask(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult> {
+  let res: ToolResult | undefined;
+  if (a.site_id !== undefined || a.page_id !== undefined) {
+    if (a.kind === undefined) a = { ...a, kind: a.page_id !== undefined && a.site_id === undefined ? "section_analysis" : "site_analysis" };
+    res = await getTaskFor(a, ctx);
+  } else {
+    for (const kind of a.kind === undefined ? TASK_KINDS : [kindOf(a.kind)]) {
+      const w = await rpc<{ items: any[] }>("analyst_work", { p_kind: kind, p_query: null, p_redo: a.redo === true, p_lim: 5, p_off: 0 }, ctx);
+      for (const it of w.items) {
+        try { res = await getTaskFor({ ...a, kind, ...(kind === "section_analysis" ? { page_id: it.page_id } : { site_id: it.site_id }) }, ctx); break; }
+        catch (e) { if (!(e instanceof ToolError)) throw e; /* bị giữ chỗ hoặc thiếu dữ liệu: thử item kế */ }
+      }
+      if (res) break;
+    }
+  }
+  const q = await queueCounts(ctx).catch(() => null);
+  if (!res) {
+    return json({ queue_empty: true, message: `QUEUE EMPTY: no open work${a.kind ? ` of kind ${a.kind}` : ""} is left (items claimed by another AI are excluded). You are done: tell the user what you completed.`, ...(q ? { open: q } : {}) });
+  }
+  const first = res.content[0];
+  if (first.type === "text") first.text += `\n\nQUEUE (open items, including this one): ${q ? queueLine(q) : "unknown"}\n${CONTINUE.replace("call get_task with {} right now", "after submit_result, call get_task with {}")}`;
+  return res;
+}
+async function getTaskFor(a: Record<string, unknown>, ctx: Ctx): Promise<ToolResult> {
   const kind = kindOf(a.kind);
   const inline = a.images !== "urls";
   const redo = a.redo === true, force = a.force === true;
@@ -384,8 +413,9 @@ async function submitResult(a: Record<string, unknown>, ctx: Ctx): Promise<ToolR
       const page = await rpc<{ page: any } | null>("analyst_get_page", { p_page_id: pageId }, ctx);
       const remaining = (["desktop", "mobile"] as const).reduce(
         (n, dv) => n + ((page?.page?.sections?.[dv] ?? []) as any[]).filter((s) => !s.analysis?.kind && !s.analysis?.edited).length, 0);
+      const q = await queueCounts(ctx).catch(() => null);
       await log("saved", "ok", `Đã lưu ${r.saved} section của trang ${pathOf(page?.page?.url ?? "")}${r.skipped.length ? `, bỏ qua ${r.skipped.length}` : ""}, còn ${remaining} chưa phân loại`);
-      return json({ ok: true, kind, page_id: pageId, saved: r.saved, skipped: r.skipped, remaining_pending: remaining, next_step: remaining ? `Call get_task { kind: "section_analysis", page_id: ${pageId} } for the rest.` : "This page is done. Call list_work for the next page." });
+      return json({ ok: true, kind, page_id: pageId, saved: r.saved, skipped: r.skipped, remaining_pending: remaining, queue: q, next_step: `${remaining ? "This page still has unclassified sections. " : "This page is done. "}${CONTINUE}` });
     }
     const siteId = w.siteId;
     const d = await loadSite(siteId, ctx);
@@ -404,7 +434,7 @@ async function submitResult(a: Record<string, unknown>, ctx: Ctx): Promise<ToolR
       ];
       const tagged = await rpc<number>("analyst_sync_tags", { p_site_id: siteId, p_tags: tags }, ctx).catch(() => null);
       await log("saved", "ok", `Đã lưu phân tích website: ${analysis.industry} · ${analysis.site_type}${tagged ? `, gắn ${tagged} tag` : ""}`);
-      return json({ ok: true, kind, site_id: siteId, saved: analysis, tags_linked: tagged, next_step: "Call list_work for the next website." });
+      return json({ ok: true, kind, site_id: siteId, saved: analysis, tags_linked: tagged, queue: await queueCounts(ctx).catch(() => null), next_step: CONTINUE });
     }
     const { corpus, used } = buildCorpus(d);
     if (!used) throw new ToolError("This website has no collected copy.");
@@ -415,7 +445,7 @@ async function submitResult(a: Record<string, unknown>, ctx: Ctx): Promise<ToolR
       return json({ ok: false, reason: r.reason, message: "A human edited this voice profile, so it was not overwritten." });
     }
     await log("saved", "ok", `Đã lưu giọng văn thương hiệu (${voice.sample_phrases.length} câu trích đã kiểm chứng${dropped_quotes ? `, loại ${dropped_quotes} câu không khớp` : ""})`);
-    return json({ ok: true, kind, site_id: siteId, saved: voice, dropped_quotes, next_step: "Call list_work for the next website." });
+    return json({ ok: true, kind, site_id: siteId, saved: voice, dropped_quotes, queue: await queueCounts(ctx).catch(() => null), next_step: CONTINUE });
   } catch (e) {
     if (e instanceof RubricError) {
       const first = e.message.split("\n").slice(1, 3).map((l) => l.replace(/^- /, "")).join("; ");
