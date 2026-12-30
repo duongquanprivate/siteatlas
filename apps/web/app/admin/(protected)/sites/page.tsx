@@ -8,10 +8,8 @@ import Tabs from "../../../../components/admin/Tabs";
 import Pager from "../../../../components/admin/Pager";
 import Status from "../../../../components/admin/Status";
 import AddUrlForm from "../../../../components/admin/AddUrlForm";
+import SiteTools from "../../../../components/admin/SiteTools";
 import ScanProgress from "../../../../components/admin/ScanProgress";
-import AutomationPanel from "../../../../components/admin/AutomationPanel";
-import QueuePanel from "../../../../components/admin/QueuePanel";
-import AnalyzeAllSites from "../../../../components/admin/AnalyzeAllSites";
 import DeleteSiteButton from "../../../../components/admin/DeleteSiteButton";
 import Icon from "../../../../components/admin/Icon";
 
@@ -50,10 +48,9 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader kicker="Thu thập" title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
       <AddUrlForm />
-      <QueuePanel pending={counts.find(([s]) => s === "pending")?.[1] ?? 0} />
       <ScanProgress />
-      <AutomationPanel initial={automation} connected={Boolean(si?.access_token || si?.refresh_token)} />
-      <AnalyzeAllSites ids={missing} />
+      <SiteTools pending={counts.find(([s]) => s === "pending")?.[1] ?? 0} automation={automation}
+        connected={Boolean(si?.access_token || si?.refresh_token)} missing={missing} />
       <Tabs items={counts.filter(([s, n]) => !s || n > 0 || s === status).map(([s, n]) => ({
         href: s ? `?status=${s}` : "?", label: s ? STATUS_LABEL[s] : "Tất cả", count: n, on: s === status,
       }))} />

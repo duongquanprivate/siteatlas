@@ -1,6 +1,7 @@
 import "server-only";
 import { getSupabase, imageUrl } from "../supabase";
 import { PAGE_TYPES, PAGE_TYPE_LABEL } from "../page-types";
+import { SECTION_KINDS } from "../section-analysis-kinds";
 import { sliceCount, sliceImage, type Device } from "./images";
 
 const SITE = process.env.SITE_URL ?? "https://markdao.site";
@@ -61,7 +62,7 @@ export const TOOLS = [
     name: "list_filters",
     title: "Liệt kê bộ lọc",
     description:
-      "List every filter value available in the Siteatlas library with how many approved screens match it: page types (home, pricing, about…), visual styles (Minimal, Big Type…), site types (Portfolio…) and subjects (Architecture…). Call this first to learn valid values for search_designs.",
+      "List every filter value available in the Siteatlas library with how many approved screens match it: page types (home, pricing, about…), visual styles (Minimal, Big Type…), site types (Portfolio…) and subjects (Architecture…). Also lists section kinds and layout facets (columns, asymmetric, has_image…) with counts, and how many sites have a brand-voice profile. Call this first to learn valid values for find_references and search_designs.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -89,6 +90,34 @@ export const TOOLS = [
         limit: { type: "integer", minimum: 1, maximum: 30, default: 12 },
         offset: { type: "integer", minimum: 0, default: 0, description: "For pagination." },
         include_previews: { type: "boolean", default: false, description: "Attach small top-of-page preview images for the first 6 results so you can compare them visually." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "find_references",
+    title: "Tìm ảnh phù hợp nhất",
+    description:
+      "Best entry point when you need the RIGHT IMAGE for a design task. Searches individual SECTIONS (hero, pricing, footer…) across approved sites, ranks them against your brief and returns the best matches with why they matched, section image URLs and (by default) the top images inline. Combine a free-text `brief` (give keywords in both English and Vietnamese when possible, e.g. 'pricing bảng giá') with hard filters: kinds, page_types, styles, site_types, subjects, device and layout (columns, asymmetric, has_image/text/heading). Call list_filters first for valid values. Start with few filters; if results are empty, drop the layout filters first, then the style filters. Follow up with get_section (full-size image + analysis), get_design (the whole page) or get_brand_voice (the copy style of the same site).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        brief: { type: "string", description: "What you need, in keywords. e.g. 'hero big typography architecture studio'." },
+        kinds: { type: "array", items: { type: "string", enum: [...SECTION_KINDS] }, description: "Section kinds. e.g. ['hero'] or ['pricing','cta']." },
+        page_types: { type: "array", items: { type: "string", enum: PAGE_TYPES.map(([v]) => v) } },
+        styles: { type: "array", items: { type: "string" }, description: "Site visual styles from list_filters, e.g. ['Minimal']." },
+        site_types: { type: "array", items: { type: "string" } },
+        subjects: { type: "array", items: { type: "string" } },
+        device: { type: "string", enum: ["desktop", "mobile"], description: "Default: either." },
+        columns: { type: "integer", minimum: 1, maximum: 6, description: "Number of columns in the section layout." },
+        asymmetric: { type: "boolean", description: "true = asymmetric layout (uneven columns / offset blocks)." },
+        has_image: { type: "boolean" },
+        has_text: { type: "boolean" },
+        has_heading: { type: "boolean" },
+        limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+        offset: { type: "integer", minimum: 0, default: 0 },
+        include_images: { type: "integer", minimum: 0, maximum: 5, default: 3, description: "Attach the top N section images inline so you can look at them. 0 = links only." },
       },
       additionalProperties: false,
     },
@@ -192,11 +221,10 @@ function writingBrief(title: string, v: any): string {
   ].filter(Boolean).join("\n");
 }
 export const INSTRUCTIONS =
-  "Siteatlas is a curated library of real website screenshots (desktop + mobile, full page), approved by a human and tagged by page type, visual style, site type and subject. " +
-  "Workflow: list_filters → search_designs (filter by page_types/styles/subjects) → get_design to look at a candidate → get_screenshot to scroll through long pages (or get_section to study one block at a time) → get_site to see the whole site. " +
-  "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded. " +
-  "To write copy like a given website (\"write like Linear\"), call get_brand_voice with the site name and follow its writing_brief.";
-
+  "Siteatlas is a curated library of real website screenshots (desktop + mobile, full page and section by section), approved by a human, tagged by page type, visual style, site type and subject, with an AI description and layout analysis for every section (kind, columns, asymmetric, image/text/heading). " +
+  "To pick the best image for a task: list_filters (valid values) → find_references (ranked SECTIONS for a brief + filters; the top images come back inline) → get_section (full-size section + analysis) or get_design / get_screenshot (whole page) → get_site (all pages, tech profile, AI analysis). " +
+  "Use search_designs when you want whole pages instead of sections. To write copy like a given website (\"write like Linear\"), call get_brand_voice with the site name and follow its writing_brief. " +
+  "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded.";
 export async function callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
   const db = getSupabase();
   switch (name) {
@@ -208,7 +236,22 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
         (groups[r.category] ??= []).push({ value: r.name, ...(r.category === "page_type" ? { label: PAGE_TYPE_LABEL[r.name] } : {}), screens: Number(r.n) });
       }
       const { count } = await db.from("pages").select("*", { count: "exact", head: true }).eq("pool", "qualified");
-      return json({ approved_screens: count ?? 0, filters: groups, all_page_types: PAGE_TYPES.map(([v, l]) => ({ value: v, label: l })) });
+      // Đặc điểm section đã được AI phân tích (dùng cho find_references / search_designs section_*)
+      const facets: Record<string, Record<string, number>> = {};
+      let analyzed = 0;
+      const { data: fac } = await db.rpc("section_facets");
+      for (const r of (fac ?? []) as { facet: string; value: string; n: number }[]) {
+        if (r.facet === "total") { analyzed = Number(r.n); continue; }
+        (facets[r.facet] ??= {})[r.value] = Number(r.n);
+      }
+      const { count: voices } = await db.from("sites").select("*", { count: "exact", head: true }).not("voice", "is", null);
+      return json({
+        approved_screens: count ?? 0,
+        filters: groups,
+        all_page_types: PAGE_TYPES.map(([v, l]) => ({ value: v, label: l })),
+        sections: { analyzed, kinds: SECTION_KINDS, counts: facets },
+        sites_with_brand_voice: voices ?? 0,
+      });
     }
 
     case "search_designs": {
@@ -248,6 +291,60 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
         }
       }
       return result;
+    }
+
+    case "find_references": {
+      const limit = int(args.limit, 8, 1, 20);
+      const offset = int(args.offset, 0, 0, 100000);
+      const kinds = strs(args.kinds)?.filter((k) => (SECTION_KINDS as readonly string[]).includes(k));
+      const { data, error } = await db.rpc("search_sections", {
+        q: str(args.brief) ?? null,
+        kinds: kinds?.length ? kinds : null,
+        page_types: strs(args.page_types) ?? null,
+        styles: strs(args.styles) ?? null,
+        site_types: strs(args.site_types) ?? null,
+        subjects: strs(args.subjects) ?? null,
+        dev: args.device === "desktop" || args.device === "mobile" ? args.device : null,
+        has_img: bool(args.has_image),
+        has_txt: bool(args.has_text),
+        has_head: bool(args.has_heading),
+        cols: args.columns === undefined ? null : int(args.columns, 1, 1, 6),
+        asym: bool(args.asymmetric),
+        lim: limit,
+        off: offset,
+      });
+      if (error) throw new ToolError("Chưa tìm section được (cần chạy migration 0019 và để AI phân tích section).");
+      const rows = (data ?? []) as any[];
+      const total = Number(rows[0]?.total ?? 0);
+      const brief = str(args.brief)?.toLowerCase() ?? "";
+      const results = rows.map((r, i) => {
+        const why: string[] = [];
+        if (r.kind) why.push(`kind=${r.kind}`);
+        why.push(`${r.n_cols} col${r.n_cols > 1 ? "s" : ""}${r.is_asym ? ", asymmetric" : ""}`);
+        why.push([r.has_image ? "image" : "no image", r.has_heading ? "heading" : "no heading"].join(", "));
+        if (brief && r.score >= 3) why.push("brief matches the description/heading");
+        if (r.edited) why.push("verified by a human reviewer");
+        return {
+          rank: offset + i + 1, score: Number(r.score), why,
+          site: { id: r.site_id, title: r.site_title, url: r.site_url },
+          page: { id: r.page_id, path: pathOf(r.page_url), type: r.page_type, type_label: r.page_type ? PAGE_TYPE_LABEL[r.page_type] : null },
+          section: { device: r.device, index: r.idx, tag: r.tag, heading: r.heading, kind: r.kind, description: r.content, height: r.height, image_url: imageUrl(r.path) },
+          next: `get_section {id:${r.page_id}, device:"${r.device}", index:${r.idx}}`,
+        };
+      });
+      const out = json({
+        total, offset, returned: results.length, next_offset: offset + results.length < total ? offset + results.length : null,
+        results,
+        ...(total === 0 ? { hint: "Không có section nào khớp. Bỏ bớt bộ lọc layout (columns/asymmetric/has_*) trước, rồi tới styles/subjects; hoặc đổi từ khoá brief (thử cả tiếng Anh và tiếng Việt). Gọi list_filters để xem giá trị hợp lệ." } : {}),
+      });
+      const n = int(args.include_images, 3, 0, 5);
+      for (const r of rows.slice(0, n)) {
+        try {
+          const img = await sliceImage(r.path, r.device as Device, 0, { outWidth: 800, cssHeight: Math.min(r.height ?? 900, 1600) + 1 });
+          out.content.push({ type: "text", text: `#${offset + rows.indexOf(r) + 1} ${r.site_title} ${pathOf(r.page_url)} · ${r.device} section ${r.idx} (${r.kind ?? r.tag})` }, { type: "image", data: img.data, mimeType: img.mimeType });
+        } catch { /* bỏ qua ảnh lỗi */ }
+      }
+      return out;
     }
 
     case "get_design": {
@@ -395,6 +492,8 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
         tech_profile: site.profile ?? null,
         // AI phân tích: nội dung, ngành nghề, style của website
         ai_analysis: site.ai_analysis ?? null,
+        // Giọng văn: gọi get_brand_voice để lấy đầy đủ
+        brand_voice: site.voice ? { tone: site.voice.tone, mood: site.voice.mood, language: site.voice.language, summary: site.voice.summary } : null,
         screens: ((rows ?? []) as Row[]).map(design),
       });
     }

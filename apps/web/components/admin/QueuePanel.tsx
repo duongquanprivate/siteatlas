@@ -27,29 +27,25 @@ export default function QueuePanel({ pending }: { pending: number }) {
     else setMsg({ ok: true, text: "Đã mở tab mới. Extension lần lượt quét các website đang chờ và đóng tab khi xong. Cần extension bản mới nhất và đã đăng nhập." });
   };
   return (
-    <section className="adm-panel sa">
-      <div className="sa-head">
-        <h2 className="adm-h2" style={{ margin: 0 }}>Hàng đợi quét · {pending} website đang chờ</h2>
-        <div className="sa-actions">
-          <select className="adm-select" value={count} onChange={(e) => setCount(e.target.value)} aria-label="Số website mỗi lượt">
-            {[1, 3, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n} website</option>)}
-          </select>
-          <select className="adm-select" value={pages} onChange={(e) => setPages(e.target.value)} aria-label="Số trang mỗi website">
-            {[5, 10, 20, 50, 100].map((n) => <option key={n} value={n}>≤ {n} trang/website</option>)}
-          </select>
-          <button type="button" className="adm-btn primary" disabled={pending === 0} onClick={scan}><Icon name="refresh" size={14} />Quét hàng đợi</button>
-        </div>
-      </div>
-      <form onSubmit={add} className="sa-form">
-        <label className="wide">Thêm nhiều website (mỗi dòng một URL, tối đa 200)
-          <textarea className="sv-input" rows={4} value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }} placeholder={"https://example.com\nhttps://another.com"} />
-        </label>
-        <div className="sa-actions wide">
+    <div className="tp">
+      <form onSubmit={add} className="tp-grid">
+        <textarea className="sv-input" rows={3} value={text} aria-label="Danh sách website, mỗi dòng một URL"
+          onChange={(e) => { setText(e.target.value); setMsg(null); }} placeholder={"https://example.com\nhttps://another.com"} />
+        <div className="tp-side">
           <button type="submit" className="adm-btn" disabled={busy || !text.trim()}>{busy ? "Đang thêm…" : "Thêm vào hàng đợi"}</button>
+          <div className="tp-run">
+            <select className="adm-select" value={count} onChange={(e) => setCount(e.target.value)} aria-label="Số website mỗi lượt">
+              {[1, 3, 5, 10, 20, 50].map((n) => <option key={n} value={n}>{n} website</option>)}
+            </select>
+            <select className="adm-select" value={pages} onChange={(e) => setPages(e.target.value)} aria-label="Số trang mỗi website">
+              {[5, 10, 20, 50, 100].map((n) => <option key={n} value={n}>≤ {n} trang</option>)}
+            </select>
+            <button type="button" className="adm-btn primary" disabled={pending === 0} onClick={scan}><Icon name="refresh" size={14} />Quét hàng đợi ({pending})</button>
+          </div>
         </div>
       </form>
       {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}
-      <p className="muted small">Website mới từ Siteinspire tự vào hàng đợi bằng khối “Tự động hoá” bên dưới.</p>
-    </section>
+      <p className="tp-hint">Mỗi dòng một URL, tối đa 200. Website mới từ Siteinspire tự vào hàng đợi qua “Tự động hoá”.</p>
+    </div>
   );
 }

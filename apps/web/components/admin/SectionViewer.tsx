@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { analyzeSection, saveSectionAnalysis, type EditableAnalysis } from "../../app/admin/section-actions";
 import type { SectionAnalysis } from "../../lib/section-analysis";
+import { SECTION_KINDS } from "../../lib/section-analysis-kinds";
 import { imageUrl } from "../../lib/supabase";
 import { save } from "./DownloadMenu";
 import Icon from "./Icon";
@@ -136,8 +137,8 @@ function AnalysisPanel({ value, busy, error, onAnalyze, onSave }: {
   const start = () => {
     setErr(null);
     setEdit(value
-      ? { content: value.content, has_image: value.has_image, has_text: value.has_text, has_heading: value.has_heading, columns: value.columns, asymmetric: value.asymmetric }
-      : { content: "", has_image: false, has_text: false, has_heading: false, columns: 1, asymmetric: false });
+      ? { kind: value.kind ?? "other", content: value.content, has_image: value.has_image, has_text: value.has_text, has_heading: value.has_heading, columns: value.columns, asymmetric: value.asymmetric }
+      : { kind: "other", content: "", has_image: false, has_text: false, has_heading: false, columns: 1, asymmetric: false });
   };
   const save = async () => {
     if (!edit) return;
@@ -152,6 +153,11 @@ function AnalysisPanel({ value, busy, error, onAnalyze, onSave }: {
         <input className="sv-input" value={edit.content} maxLength={300} placeholder="Nội dung section" aria-label="Nội dung"
           onChange={(e) => setEdit({ ...edit, content: e.target.value })} />
         <div className="sv-chips">
+          <label className="on">Loại
+            <select value={edit.kind ?? "other"} onChange={(e) => setEdit({ ...edit, kind: e.target.value as EditableAnalysis["kind"] })}>
+              {SECTION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </label>
           {FIELDS.map((f) => (
             <label key={f.k} className={edit[f.k] ? "on" : ""}>
               <input type="checkbox" checked={edit[f.k]} onChange={(e) => setEdit({ ...edit, [f.k]: e.target.checked })} />{f.label}
@@ -176,6 +182,7 @@ function AnalysisPanel({ value, busy, error, onAnalyze, onSave }: {
         <>
           <p>{a.content}</p>
           <div className="sv-chips">
+            {a.kind && <span className="on">{a.kind}</span>}
             <span className={a.has_image ? "on" : ""}>Hình ảnh: {a.has_image ? "có" : "không"}</span>
             <span className={a.has_text ? "on" : ""}>Chữ: {a.has_text ? "có" : "không"}</span>
             <span className={a.has_heading ? "on" : ""}>Heading: {a.has_heading ? "có" : "không"}</span>

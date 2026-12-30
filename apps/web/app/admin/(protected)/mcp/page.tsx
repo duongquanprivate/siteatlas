@@ -5,6 +5,8 @@ import { TOOLS } from "../../../../lib/mcp/tools";
 import { PAGE_TYPE_LABEL } from "../../../../lib/page-types";
 import { fmtDate } from "../../../../lib/format";
 import { revokeConnection } from "../../mcp-actions";
+import McpPlayground from "../../../../components/admin/McpPlayground";
+import DataCoverage, { type Stats, type Todo } from "../../../../components/admin/DataCoverage";
 
 export const metadata = { title: "MCP · Siteatlas Admin" };
 
@@ -19,9 +21,15 @@ const CLIENTS: { name: string; where: string; code: string }[] = [
 ];
 
 const PROMPTS = [
-  "Tìm trong Siteatlas vài trang chủ phong cách Minimal, Big Type của studio kiến trúc, rồi thiết kế lại hero cho website của tôi theo hướng đó.",
-  "Dùng Siteatlas: lấy 3 trang About của portfolio, so sánh bố cục, rồi viết component React cho trang About.",
-  "Xem toàn bộ website Ligne trong Siteatlas và tóm tắt hệ thống typography, lưới và cách dùng ảnh.",
+  "Dùng Siteatlas tìm section hero bố cục bất đối xứng 2 cột, có ảnh, của website kiến trúc phong cách Minimal. Xem 3 cái tốt nhất rồi viết lại hero cho website của tôi.",
+  "Dùng Siteatlas: tìm các section bảng giá 3 cột, chọn cái rõ ràng nhất, viết component React theo bố cục đó.",
+  "Viết trang giới thiệu cho thương hiệu của tôi bằng giọng văn của Basecamp (get_brand_voice), và lấy bố cục từ một trang About trong Siteatlas.",
+];
+const STEPS = [
+  ["list_filters", "xem giá trị lọc hợp lệ: loại trang, style, loại section, bố cục."],
+  ["find_references", "mô tả điều cần (brief) kèm bộ lọc, nhận danh sách section xếp hạng và 3 ảnh tốt nhất ngay trong kết quả."],
+  ["get_section / get_design", "xem ảnh đầy đủ của section hoặc cả trang để chốt."],
+  ["get_brand_voice", "lấy giọng văn của website đó khi cần viết nội dung."],
 ];
 
 export default async function McpPage() {
@@ -33,6 +41,34 @@ export default async function McpPage() {
     db.from("oauth_tokens").select("id, user_email, created_at, last_used_at, refresh_expires_at, oauth_clients(client_name)")
       .is("revoked_at", null).gt("refresh_expires_at", new Date().toISOString()).order("last_used_at", { ascending: false, nullsFirst: false }),
   ]);
+  // Độ phủ dữ liệu AI: section đã phân tích, website đã có phân tích/giọng văn
+  const [{ data: pgs }, { data: sitesRows }, { data: copyRows }] = await Promise.all([
+    db.from("pages").select("id, site_id, sections").eq("pool", "qualified").limit(5000),
+    db.from("sites").select("id, ai_analysis, voice").limit(5000),
+    db.from("pages").select("site_id").eq("pool", "qualified").not("copy", "is", null).limit(5000),
+  ]);
+  const todo: Todo = { sections: [], sites: [], voices: [] };
+  let sectionsTotal = 0, sectionsReady = 0;
+  const qualifiedSites = new Set<number>();
+  for (const p of (pgs ?? []) as { id: number; site_id: number; sections: Record<string, { i: number; analysis?: { kind?: string } }[]> | null }[]) {
+    qualifiedSites.add(p.site_id);
+    for (const device of ["desktop", "mobile"] as const) {
+      for (const sec of p.sections?.[device] ?? []) {
+        sectionsTotal++;
+        if (sec.analysis?.kind) sectionsReady++; else todo.sections.push({ pageId: p.id, device, i: sec.i });
+      }
+    }
+  }
+  const withCopy = new Set((copyRows ?? []).map((r: { site_id: number }) => r.site_id));
+  const live = ((sitesRows ?? []) as { id: number; ai_analysis: unknown; voice: unknown }[]).filter((x) => qualifiedSites.has(x.id));
+  for (const x of live) {
+    if (!x.ai_analysis) todo.sites.push(x.id);
+    if (!x.voice && withCopy.has(x.id)) todo.voices.push(x.id);
+  }
+  const stats: Stats = {
+    pages: approved ?? 0, sectionsTotal, sectionsReady, sitesTotal: live.length,
+    sitesAnalyzed: live.filter((x) => x.ai_analysis).length, sitesVoice: live.filter((x) => x.voice).length, pagesWithCopy: (copyRows ?? []).length,
+  };
   const groups = new Map<string, { name: string; n: number }[]>();
   for (const r of (counts ?? []) as { category: string; name: string; n: number }[]) {
     if (!groups.has(r.category)) groups.set(r.category, []);
@@ -54,6 +90,15 @@ export default async function McpPage() {
           Quyền chỉ đọc: AI thấy <b>{approved ?? 0} ảnh đã duyệt</b>, không sửa được gì.
         </p>
       </section>
+      <h2 className="adm-h2">Cách AI chọn đúng ảnh</h2>
+      <section className="adm-panel">
+        <ol className="adm-steps">
+          {STEPS.map(([tool, text]) => <li key={tool}><code>{tool}</code> {text}</li>)}
+        </ol>
+        <p className="muted small">Mẹo: bộ lọc cứng (loại section, số cột, bất đối xứng, có ảnh…) thu hẹp kết quả, còn <code>brief</code> dùng để xếp hạng. Không ra kết quả thì bỏ bộ lọc bố cục trước.</p>
+      </section>
+      <McpPlayground tools={TOOLS.map((t) => ({ name: t.name, description: t.description }))} />
+      <DataCoverage stats={stats} todo={todo} />
       {(untyped ?? 0) > 0 && (
         <p className="adm-alert warn">{untyped} ảnh đã duyệt chưa có loại trang, nên AI chưa lọc được chúng theo loại trang. Gắn loại trong Duyệt ảnh → Đã duyệt.</p>
       )}

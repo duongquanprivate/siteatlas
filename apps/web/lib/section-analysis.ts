@@ -2,7 +2,11 @@ import "server-only";
 import { GoogleGenAI } from "@google/genai";
 
 /** Kết quả AI phân loại một ảnh section. */
+import { SECTION_KINDS, isSectionKind, type SectionKind } from "./section-analysis-kinds";
+export { SECTION_KINDS, isSectionKind };
+export type { SectionKind };
 export interface SectionAnalysis {
+  kind?: SectionKind;     // loại section (hero, pricing, footer…), không phụ thuộc ngôn ngữ nên lọc được ổn định
   content: string;        // mô tả nội dung section
   has_image: boolean;     // có hình ảnh (ảnh, minh hoạ, video thumbnail; không tính icon nhỏ)
   has_text: boolean;      // có chữ
@@ -16,6 +20,7 @@ export interface SectionAnalysis {
 
 const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const SYSTEM = `Bạn là UI designer phân loại ảnh MỘT section của một trang web. Trả về JSON theo schema.
+- kind: loại section, chọn đúng MỘT giá trị trong enum (hero = khối đầu trang giới thiệu chính; logos = hàng logo khách hàng/đối tác; features/benefits = tính năng/lợi ích; how-it-works = các bước; gallery/work = lưới ảnh/dự án; text = khối chữ dài; other nếu không khớp).
 - content: 1 câu tiếng Việt ngắn nói section này là gì (vd. "Hero giới thiệu sản phẩm kèm CTA", "Lưới 3 thẻ tính năng", "Footer").
 - has_image: true nếu có ảnh chụp, minh hoạ, mockup hoặc video. Icon nhỏ và logo thì không tính.
 - has_text: true nếu có bất kỳ chữ nào đọc được.
@@ -25,6 +30,7 @@ const SYSTEM = `Bạn là UI designer phân loại ảnh MỘT section của m�
 const SCHEMA = {
   type: "object",
   properties: {
+    kind: { type: "string", enum: [...SECTION_KINDS] },
     content: { type: "string" },
     has_image: { type: "boolean" },
     has_text: { type: "boolean" },
@@ -32,7 +38,7 @@ const SCHEMA = {
     columns: { type: "integer", minimum: 1, maximum: 6 },
     asymmetric: { type: "boolean" },
   },
-  required: ["content", "has_image", "has_text", "has_heading", "columns", "asymmetric"],
+  required: ["kind", "content", "has_image", "has_text", "has_heading", "columns", "asymmetric"],
 };
 
 let ai: GoogleGenAI | undefined;
@@ -67,6 +73,7 @@ export async function analyzeSectionImage(image: Buffer, mimeType: string, hint:
   const d = JSON.parse(res.text ?? "null") as Partial<SectionAnalysis> | null;
   if (!d || typeof d.content !== "string") throw new Error("AI không trả về kết quả hợp lệ");
   return {
+    kind: isSectionKind(d.kind) ? d.kind : "other",
     content: d.content.slice(0, 300),
     has_image: !!d.has_image,
     has_text: !!d.has_text,

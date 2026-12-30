@@ -35,45 +35,34 @@ export default function AutomationPanel({ initial, connected }: { initial: Autom
     setBusy("");
     setMsg(r.ok ? { ok: true, text: "Đã gửi yêu cầu. Extension sẽ chạy trong vòng 1 phút (cần Chrome đang mở và extension đã đăng nhập)." } : { ok: false, text: r.error });
   };
+  const num = (k: "discover_max" | "stop_after" | "scan_sites" | "scan_pages", min: number, max: number) => (
+    <input className="tp-num" type="number" min={min} max={max} value={a[k]} onChange={(e) => set(k, Number(e.target.value))} />
+  );
   return (
-    <section className="adm-panel sa">
-      <div className="sa-head">
-        <h2 className="adm-h2" style={{ margin: 0 }}>Tự động hoá</h2>
-        <div className="sa-actions">
-          <button type="button" className="adm-btn" disabled={!!busy || !connected} onClick={discover}>{busy === "discover" ? "Đang lấy danh sách…" : "Tìm website mới ngay"}</button>
-          <button type="button" className="adm-btn" disabled={!!busy} onClick={runNow}>{busy === "run" ? "Đang gửi…" : "Chạy cả quy trình ngay"}</button>
-        </div>
+    <div className="tp">
+      <div className="tp-row">
+        <label className="tp-switch"><input type="checkbox" checked={a.enabled} onChange={(e) => set("enabled", e.target.checked)} /><i />Tự chạy mỗi ngày</label>
+        <label className="tp-inline" title="Giờ theo múi giờ của trình duyệt chạy extension (HH:MM, cách nhau bằng dấu phẩy)">Giờ
+          <input className="tp-times" value={times} onChange={(e) => setTimes(e.target.value)} placeholder="08:00, 20:00" />
+        </label>
+        <button type="button" className="adm-btn primary sm" disabled={!!busy} onClick={save}>{busy === "save" ? "Đang lưu…" : "Lưu lịch"}</button>
       </div>
-      {!connected && <p className="adm-alert err">Chưa kết nối Siteinspire. <Link href="/admin/integrations">Vào Kết nối để đăng nhập</Link> rồi quay lại.</p>}
-      <div className="sa-form">
-        <label className="wide" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <input type="checkbox" checked={a.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-          Tự chạy mỗi ngày (extension phải đang mở trong Chrome)
-        </label>
-        <label>Giờ chạy (HH:MM, cách nhau bằng dấu phẩy)
-          <input className="sv-input" value={times} onChange={(e) => setTimes(e.target.value)} placeholder="08:00, 20:00" />
-        </label>
-        <label>Duyệt tối đa bao nhiêu website mỗi lần
-          <input className="sv-input" type="number" min={5} max={300} value={a.discover_max} onChange={(e) => set("discover_max", Number(e.target.value))} />
-        </label>
-        <label>Dừng khi gặp liên tiếp bao nhiêu website đã có
-          <input className="sv-input" type="number" min={1} max={100} value={a.stop_after} onChange={(e) => set("stop_after", Number(e.target.value))} />
-        </label>
-        <label>Sau khi lấy danh sách, quét luôn bao nhiêu website (0 = chỉ lấy danh sách)
-          <input className="sv-input" type="number" min={0} max={50} value={a.scan_sites} onChange={(e) => set("scan_sites", Number(e.target.value))} />
-        </label>
-        <label>Số trang tối đa mỗi website
-          <input className="sv-input" type="number" min={1} max={100} value={a.scan_pages} onChange={(e) => set("scan_pages", Number(e.target.value))} />
-        </label>
-        <div className="sa-actions wide">
-          <button type="button" className="adm-btn primary" disabled={!!busy} onClick={save}>{busy === "save" ? "Đang lưu…" : "Lưu lịch"}</button>
-        </div>
+      <div className="tp-row tp-opts">
+        <label className="tp-inline" title="Duyệt tối đa bao nhiêu website mỗi lần lấy danh sách">Duyệt tối đa {num("discover_max", 5, 300)} website</label>
+        <label className="tp-inline" title="Dừng khi gặp liên tiếp bấy nhiêu website đã có trong hệ thống">Dừng sau {num("stop_after", 1, 100)} website đã có</label>
+        <label className="tp-inline" title="Sau khi lấy danh sách, quét luôn bấy nhiêu website (0 = chỉ lấy danh sách)">Quét luôn {num("scan_sites", 0, 50)} website</label>
+        <label className="tp-inline" title="Số trang tối đa mỗi website">{num("scan_pages", 1, 100)} trang/website</label>
+      </div>
+      <div className="tp-row">
+        <button type="button" className="adm-btn sm" disabled={!!busy || !connected} onClick={discover}>{busy === "discover" ? "Đang lấy danh sách…" : "Tìm website mới ngay"}</button>
+        <button type="button" className="adm-btn sm" disabled={!!busy} onClick={runNow}>{busy === "run" ? "Đang gửi…" : "Chạy cả quy trình ngay"}</button>
+        {!connected && <span className="tp-warn">Chưa kết nối Siteinspire · <Link href="/admin/integrations">Kết nối</Link></span>}
       </div>
       {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}
       {a.last_result && (
-        <p className="muted small">Lần chạy gần nhất ({fmtDate(a.last_result.at)}): <span style={{ color: a.last_result.ok ? undefined : "#c0392b" }}>{a.last_result.message}</span></p>
+        <p className="tp-hint">Lần chạy gần nhất ({fmtDate(a.last_result.at)}): <span style={{ color: a.last_result.ok ? undefined : "var(--err)" }}>{a.last_result.message}</span></p>
       )}
-      <p className="muted small">Giờ tính theo múi giờ của trình duyệt chạy extension. Nếu Chrome đóng đúng giờ chạy, extension chạy bù ngay khi mở lại.</p>
-    </section>
+      <p className="tp-hint">Extension phải đang mở trong Chrome. Nếu Chrome đóng đúng giờ chạy, extension chạy bù ngay khi mở lại.</p>
+    </div>
   );
 }
