@@ -1,4 +1,5 @@
 // Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): full-page, desktop 1440px và mobile 390px @2x.
+import { analyzeTab } from "./profile.js";
 export const DESKTOP = { width: 1440, height: 900, dsf: 1, mobile: false };
 export const MOBILE = { width: 390, height: 844, dsf: 2, mobile: true };
 export const MAX_HEIGHT = 12000;
@@ -141,12 +142,13 @@ export async function captureFull(tabId, dev) {
     const m = await send(tabId, "Page.getLayoutMetrics");
     const size = m.cssContentSize ?? m.contentSize;
     const height = Math.max(dev.height, Math.min(Math.ceil(size.height), MAX_HEIGHT));
+    const profile = dev.mobile ? null : await analyzeTab(send, tabId); // font, grid, công nghệ (chỉ cần một lần, ở desktop)
     const { data } = await send(tabId, "Page.captureScreenshot", {
       format: "jpeg", quality: 80, captureBeyondViewport: true,
       clip: { x: 0, y: 0, width: dev.width, height, scale: 1 },
     });
     const sections = await captureSections(tabId, dev, height).catch(() => []); // lỗi section không làm hỏng ảnh toàn trang
-    return { blob: b64ToBlob(data), width: dev.width, height, sections };
+    return { blob: b64ToBlob(data), width: dev.width, height, sections, profile };
   } finally {
     await send(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
     if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});

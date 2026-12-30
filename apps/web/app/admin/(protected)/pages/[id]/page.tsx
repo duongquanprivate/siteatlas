@@ -26,6 +26,7 @@ export default async function PageSections({ params }: { params: Promise<{ id: s
         </>}
       />
       <SectionViewer
+        pageId={page.id}
         host={u.hostname.replace(/^www\./, "")}
         sections={{ desktop: sec.desktop ?? [], mobile: sec.mobile ?? [] }}
         fallback={{ desktop: page.screenshot_path, mobile: page.mobile_path }}

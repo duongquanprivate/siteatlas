@@ -1,13 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { analyzeSection } from "../../app/admin/section-actions";
+import type { SectionAnalysis } from "../../lib/section-analysis";
 import { imageUrl } from "../../lib/supabase";
 import { save } from "./DownloadMenu";
 import Icon from "./Icon";
-export interface SectionItem { i: number; path: string; y: number; height: number; tag: string; heading?: string; part?: number }
+export interface SectionItem { i: number; path: string; y: number; height: number; tag: string; heading?: string; part?: number; analysis?: SectionAnalysis }
 type Device = "desktop" | "mobile";
 const name = (host: string, device: Device, s: SectionItem) => `${host}-${device}-section-${String(s.i).padStart(2, "0")}.jpg`;
 /** Xem ảnh từng section của một trang, tải riêng từng section hoặc tất cả. */
-export default function SectionViewer({ host, sections, fallback }: {
+export default function SectionViewer({ pageId, host, sections, fallback }: {
+  pageId: number;
   host: string;
   sections: Record<Device, SectionItem[]>;
   fallback: Record<Device, string | null>; // ảnh toàn trang, dùng khi trang chưa có ảnh section
@@ -15,6 +18,35 @@ export default function SectionViewer({ host, sections, fallback }: {
   const has = (d: Device) => sections[d].length > 0 || Boolean(fallback[d]);
   const [device, setDevice] = useState<Device>(has("desktop") ? "desktop" : "mobile");
   const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<Record<string, SectionAnalysis>>({});
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const started = useRef(new Set<string>());
+  const key = (d: Device, i: number) => `${d}-${i}`;
+  const run = async (d: Device, i: number) => {
+    const k = key(d, i);
+    setPending((p) => new Set(p).add(k));
+    setErrors((e) => { const { [k]: _, ...rest } = e; return rest; });
+    const r = await analyzeSection(pageId, d, i);
+    if (r.ok) setResults((x) => ({ ...x, [k]: r.analysis }));
+    else setErrors((e) => ({ ...e, [k]: r.error }));
+    setPending((p) => { const n = new Set(p); n.delete(k); return n; });
+  };
+  // Tự phân tích lần lượt các section chưa có kết quả của thiết bị đang xem (mỗi section thử 1 lần mỗi lần mở trang).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      for (const s of sections[device]) {
+        const k = key(device, s.i);
+        if (cancelled) return;
+        if (s.analysis || started.current.has(k)) continue;
+        started.current.add(k);
+        await run(device, s.i);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device]);
   const list: SectionItem[] = sections[device].length
     ? sections[device]
     : fallback[device] ? [{ i: 1, path: fallback[device]!, y: 0, height: 0, tag: "toàn trang" }] : [];
@@ -54,6 +86,30 @@ export default function SectionViewer({ host, sections, fallback }: {
                 <Icon name="download" size={14} />Tải
               </button>
             </div>
+            {sections[device].length > 0 && (() => {
+              const k = key(device, s.i);
+              const a = results[k] ?? s.analysis;
+              return (
+                <div className="sv-ai">
+                  {a ? (
+                    <>
+                      <p>{a.content}</p>
+                      <div className="sv-chips">
+                        <span className={a.has_image ? "on" : ""}>Hình ảnh: {a.has_image ? "có" : "không"}</span>
+                        <span className={a.has_text ? "on" : ""}>Chữ: {a.has_text ? "có" : "không"}</span>
+                        <span className={a.has_heading ? "on" : ""}>Heading: {a.has_heading ? "có" : "không"}</span>
+                        <span className="on">{a.columns} cột</span>
+                        <span className={a.asymmetric ? "on" : ""}>{a.asymmetric ? "Bất đối xứng" : "Đối xứng"}</span>
+                      </div>
+                    </>
+                  ) : pending.has(k) ? <small>AI đang phân tích…</small> : null}
+                  {errors[k] && <small className="sv-err">Lỗi: {errors[k]}</small>}
+                  <button type="button" className="sv-dl" disabled={pending.has(k)} onClick={() => run(device, s.i)}>
+                    {a ? "Phân tích lại" : "Phân tích AI"}
+                  </button>
+                </div>
+              );
+            })()}
             <a href={imageUrl(s.path)} target="_blank" rel="noreferrer" className="sv-img">
               <img src={imageUrl(s.path)} alt={s.heading || s.tag} loading="lazy" />
             </a>

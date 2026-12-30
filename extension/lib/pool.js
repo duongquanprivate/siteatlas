@@ -70,6 +70,7 @@ export async function savePage(site, { url, title, desktop, mobile, pageId }) {
   await upload(`${base}-desktop.jpg`, desktop.blob);
   if (mobile) await upload(`${base}-mobile.jpg`, mobile.blob);
   const sections = await saveSections(site, row.id, { desktop, mobile });
+  if (desktop.profile) await saveProfile(site, url, desktop.profile);
   const body = {
     ...(title ? { title } : {}),
     screenshot_path: `${base}-desktop.jpg`, width: desktop.width, height: desktop.height,
@@ -105,4 +106,32 @@ async function saveSections(site, pageId, { desktop, mobile }) {
     await removeFiles(prev.filter((p) => !keep.has(p)));
   } catch { /* chưa có cột sections hoặc chưa có dữ liệu cũ */ }
   return result;
+}
+
+const union = (a = [], b = []) => [...new Set([...a, ...b])];
+/** Gộp hồ sơ kỹ thuật của một trang vào hồ sơ của website: font và công nghệ cộng dồn; grid/cỡ chữ lấy từ trang chủ (hoặc trang đầu tiên). */
+export function mergeProfile(old, p, url) {
+  const isRoot = new URL(url).pathname === "/";
+  const fonts = new Map((old?.fonts ?? []).map((f) => [f.family.toLowerCase(), f]));
+  for (const f of p.fonts ?? []) {
+    const e = fonts.get(f.family.toLowerCase());
+    fonts.set(f.family.toLowerCase(), e ? { ...e, ...f, share: Math.max(e.share, f.share), weights: union(e.weights, f.weights).sort((a, b) => a - b), roles: union(e.roles, f.roles) } : f);
+  }
+  const tech = new Map((old?.tech ?? []).map((t) => [t.name, t]));
+  for (const t of p.tech ?? []) tech.set(t.name, t);
+  const useNew = isRoot || !old?.grid || !old.grid_from_root;
+  return {
+    fonts: [...fonts.values()].sort((a, b) => b.share - a.share).slice(0, 8),
+    tech: [...tech.values()],
+    ...(useNew ? { type: p.type, grid: p.grid, grid_from_root: isRoot, grid_url: url } : { type: old.type, grid: old.grid, grid_from_root: old.grid_from_root, grid_url: old.grid_url }),
+    generator: p.generator ?? old?.generator ?? null,
+    pages_analyzed: (old?.pages_analyzed ?? 0) + 1,
+    updated_at: new Date().toISOString(),
+  };
+}
+async function saveProfile(site, url, profile) {
+  try {
+    const [row] = await rest(`sites?select=profile&id=eq.${site.id}`);
+    await rest(`sites?id=eq.${site.id}`, { method: "PATCH", body: { profile: mergeProfile(row?.profile, profile, url) } });
+  } catch { /* chưa chạy migration 0011: bỏ qua, không ảnh hưởng ảnh chụp */ }
 }

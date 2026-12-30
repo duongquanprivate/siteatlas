@@ -250,7 +250,7 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
       const list = ((data?.sections ?? {}) as Record<string, any[]>)[device] ?? [];
       if (!list.length) throw new ToolError(`Thiết kế #${id} chưa có ảnh section ${device}. Hãy chụp lại trang bằng extension bản mới.`);
       const sections = list.map((s) => ({
-        index: s.i, tag: s.tag, heading: s.heading || null, y: s.y, height: s.height, part: s.part || null, url: imageUrl(s.path),
+        index: s.i, tag: s.tag, heading: s.heading || null, y: s.y, height: s.height, part: s.part || null, url: imageUrl(s.path), analysis: s.analysis ?? null,
       }));
       if (args.index === undefined) return json({ id, device, count: sections.length, sections });
       const index = int(args.index, 1, 1, list.length);
