@@ -8,7 +8,9 @@ export const DESKTOP_UA =
 const MOBILE_UA =
   `Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1 ${BOT_TAG}`;
 
-export const DESKTOP = { width: 1440, height: 900 };
+// Màn hình desktop khi chụp: 1920×1080 (đổi bằng biến môi trường CAPTURE_WIDTH, cao = rộng × 9/16). Khớp với extension.
+const DESKTOP_WIDTH = Math.min(3840, Math.max(1024, Math.round(Number(process.env.CAPTURE_WIDTH)) || 1920));
+export const DESKTOP = { width: DESKTOP_WIDTH, height: Math.round((DESKTOP_WIDTH * 9) / 16) };
 export const MOBILE = { width: 390, height: 844 };
 export const MAX_HEIGHT = 12000;
 

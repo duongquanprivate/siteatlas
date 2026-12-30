@@ -1,5 +1,5 @@
 import { rest, signIn, signOut, getSession } from "./lib/supabase.js";
-import { attach, detach, captureFull, captureVisible, dismissCookies, setTiming, DESKTOP, MOBILE } from "./lib/capture.js";
+import { attach, detach, captureFull, captureVisible, dismissCookies, setTiming, desktopOf, MOBILE } from "./lib/capture.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { scanApi } from "./lib/server.js";
 import { createJob, patchJob, readCommand } from "./lib/jobs.js";
@@ -109,7 +109,7 @@ async function captureVerified(tabId, site, { url, title, pageId }) {
   try {
     for (;;) {
       setTiming({ scale, force });
-      const desktop = await captureFull(tabId, DESKTOP);
+      const desktop = await captureFull(tabId, desktopOf(cfg.desktopWidth));
       const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
       const t = await chrome.tabs.get(tabId);
       res = await savePage(site, { url, title: title || t.title || "", desktop, mobile, pageId });

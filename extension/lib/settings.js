@@ -4,6 +4,7 @@ export const DEFAULTS = {
   pageDelayMs: 4000,  // nghỉ giữa hai trang khi crawl
   autoReview: true,   // AI kiểm tra section, chụp lại nếu trống/lỗi, tự phân tích và duyệt
   maxRetries: 2,      // số lần chụp lại tối đa cho một trang
+  desktopWidth: 1920, // chiều rộng màn hình desktop khi chụp (px); cao = rộng × 9/16
 };
 const clamp = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
 export async function getSettings() {
@@ -13,6 +14,7 @@ export async function getSettings() {
     pageDelayMs: clamp(settings.pageDelayMs, 500, 60000, DEFAULTS.pageDelayMs),
     autoReview: settings.autoReview ?? DEFAULTS.autoReview,
     maxRetries: clamp(settings.maxRetries, 0, 4, DEFAULTS.maxRetries),
+    desktopWidth: Math.round(clamp(settings.desktopWidth, 1024, 3840, DEFAULTS.desktopWidth)),
   };
 }
 export async function setSettings(patch) {

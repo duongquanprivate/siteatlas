@@ -7,7 +7,7 @@ import { fmtDate } from "../../../../lib/format";
 export const metadata = { title: "Chrome extension · Siteatlas Admin" };
 
 const FEATURES = [
-  { icon: "images", title: "Chụp section", body: "Tự chia trang thành từng section (header, khối nội dung, footer) và chụp riêng từng ảnh ở desktop 1440px và mobile 390px. Cuộn chậm để nội dung tải kịp. Đưa vào unqualified pool." },
+  { icon: "images", title: "Chụp section", body: "Tự chia trang thành từng section (header, khối nội dung, footer) và chụp riêng từng ảnh ở desktop 1920px (đổi được trong popup) và mobile 390px. Cuộn chậm để nội dung tải kịp. Đưa vào unqualified pool." },
   { icon: "sparkle", title: "Quét & phân tích tự động", body: "Một nút Quét: extension mở website, chụp từng section, AI kiểm tra và tự chụp lại phần bị trống hoặc lỗi (chậm hơn, ép hiện nội dung), rồi phân tích section, website, tự duyệt. Chỉnh tốc độ chụp trong popup." },
   { icon: "sparkle", title: "Chụp trạng thái đang hiện", body: "Tự mở menu, modal hoặc tab rồi bấm. Lưu đúng phần màn hình đang thấy." },
   { icon: "globe", title: "Crawl website", body: "Mở tab mới, tự đi theo link nội bộ (tối đa 100 trang), tôn trọng robots.txt." },

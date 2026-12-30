@@ -127,15 +127,18 @@ async function loadSettings() {
   const sel = $("delayScale");
   if (![...sel.options].some((o) => Number(o.value) === s.delayScale)) sel.add(new Option(`×${s.delayScale}`, String(s.delayScale)));
   sel.value = String(s.delayScale);
+  const dw = $("desktopWidth");
+  if (![...dw.options].some((o) => Number(o.value) === s.desktopWidth)) dw.add(new Option(`${s.desktopWidth} × ${Math.round((s.desktopWidth * 9) / 16)}`, String(s.desktopWidth)));
+  dw.value = String(s.desktopWidth);
   $("pageDelay").value = Math.round(s.pageDelayMs / 1000);
   $("autoReview").checked = s.autoReview;
   $("maxRetries").value = s.maxRetries;
 }
 const saveSettings = () => call("saveSettings", {
-  delayScale: Number($("delayScale").value), pageDelayMs: Number($("pageDelay").value) * 1000,
+  desktopWidth: Number($("desktopWidth").value), delayScale: Number($("delayScale").value), pageDelayMs: Number($("pageDelay").value) * 1000,
   autoReview: $("autoReview").checked, maxRetries: Number($("maxRetries").value),
 }).catch((e) => message(e.message, false));
-for (const id of ["delayScale", "pageDelay", "autoReview", "maxRetries"]) $(id).addEventListener("change", saveSettings);
+for (const id of ["desktopWidth", "delayScale", "pageDelay", "autoReview", "maxRetries"]) $(id).addEventListener("change", saveSettings);
 chrome.storage.onChanged.addListener((_c, area) => { if (area === "session") { renderCrawl(); renderLogs(); } });
 await render();
 await loadSettings().catch(() => {});

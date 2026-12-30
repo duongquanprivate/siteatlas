@@ -1,6 +1,7 @@
 // So sánh ảnh bằng difference hash (dHash): ảnh thu nhỏ 17x16 xám, so độ sáng từng cặp điểm cạnh nhau.
 // Chịu được thay đổi nhỏ (chữ chạy, animation nhẹ) nhưng phân biệt được khi menu/modal mở ra.
 import sharp from "sharp";
+import { DESKTOP } from "./capture.js";
 
 const W = 17, H = 16; // 16x16 = 256 bit
 
@@ -9,7 +10,7 @@ export async function dhash(image: Buffer, viewportHeight?: number): Promise<Uin
   // Ảnh full-page: chỉ so phần màn hình đầu tiên
   if (viewportHeight) {
     const meta = await img.metadata();
-    const scale = (meta.width ?? 1440) / 1440;
+    const scale = (meta.width ?? DESKTOP.width) / DESKTOP.width; // ảnh chụp ở chiều rộng khác (ảnh cũ) thì quy đổi về cùng tỉ lệ
     const h = Math.min(meta.height ?? viewportHeight, Math.round(viewportHeight * scale));
     img = sharp(await img.extract({ left: 0, top: 0, width: meta.width!, height: h }).toBuffer());
   }

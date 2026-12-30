@@ -1,7 +1,9 @@
-// Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): full-page, desktop 1440px và mobile 390px @2x.
+// Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): desktop (rộng chỉnh được, mặc định 1920px) và mobile 390px @2x.
 import { analyzeTab } from "./profile.js";
 import { collectAnimations } from "./animations.js";
-export const DESKTOP = { width: 1440, height: 900, dsf: 1, mobile: false };
+/** Màn hình desktop giả lập theo chiều rộng (tỉ lệ 16:9, ví dụ 1920×1080). */
+export const desktopOf = (width = 1920) => ({ width, height: Math.round((width * 9) / 16), dsf: 1, mobile: false });
+export const DESKTOP = desktopOf();
 export const MOBILE = { width: 390, height: 844, dsf: 2, mobile: true };
 export const MAX_HEIGHT = 12000;
 

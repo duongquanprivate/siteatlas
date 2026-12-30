@@ -41,7 +41,7 @@ function design(r: Row) {
     page: { url: r.url, path: pathOf(r.url), title: r.title, type: r.page_type, type_label: r.page_type ? PAGE_TYPE_LABEL[r.page_type] : null, is_ui_state: isState },
     tags: r.tags,
     images: {
-      desktop: { url: imageUrl(r.screenshot_path), width: r.width ?? 1440, height: r.height, slices: sliceCount(r.height) },
+      desktop: { url: imageUrl(r.screenshot_path), width: r.width ?? 1920, height: r.height, slices: sliceCount(r.height) },
       ...(r.mobile_path ? { mobile: { url: imageUrl(r.mobile_path), width: 390, height: r.mobile_height, slices: sliceCount(r.mobile_height) } } : {}),
     },
     ...(r.matched_sections ? { matched_sections: r.matched_sections } : {}),
@@ -70,7 +70,7 @@ export const TOOLS = [
     name: "search_designs",
     title: "Tìm thiết kế",
     description:
-      "Search approved website screenshots in the Siteatlas library. Filters combine with AND across groups and OR inside a group. The section_* filters match pages that have at least one section meeting ALL the chosen section conditions (AI-classified); matching sections are listed in `matched_sections` (device + index, use with get_section). Returns screens with site, page path, page type, tags and image URLs (desktop 1440px full-page, mobile 390px). Use get_design to see a screen, get_screenshot to page through a long screenshot, get_site for every screen of one website.",
+      "Search approved website screenshots in the Siteatlas library. Filters combine with AND across groups and OR inside a group. The section_* filters match pages that have at least one section meeting ALL the chosen section conditions (AI-classified); matching sections are listed in `matched_sections` (device + index, use with get_section). Returns screens with site, page path, page type, tags and image URLs (desktop up to 1920px wide, full-page, mobile 390px). Use get_design to see a screen, get_screenshot to page through a long screenshot, get_site for every screen of one website.",
     inputSchema: {
       type: "object",
       properties: {

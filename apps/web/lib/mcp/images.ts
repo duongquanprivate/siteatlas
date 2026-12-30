@@ -2,7 +2,7 @@ import "server-only";
 import sharp from "sharp";
 import { imageUrl } from "../supabase";
 
-/** Mỗi đoạn ảnh cao 1600px CSS. Desktop ảnh 1x (1440px), mobile ảnh 2x (780px). */
+/** Mỗi đoạn ảnh cao 1600px CSS. Desktop ảnh 1x (rộng 1440–2560px, mặc định 1920px), mobile ảnh 2x (780px). */
 export const SLICE_CSS = 1600;
 const SPEC = {
   desktop: { scale: 1, outWidth: 1000 },
