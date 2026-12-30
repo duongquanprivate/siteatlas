@@ -1,12 +1,13 @@
 import { rest, signIn, signOut, getSession } from "./lib/supabase.js";
-import { attach, detach, captureFull, captureVisible, dismissCookies, DESKTOP, MOBILE } from "./lib/capture.js";
+import { attach, detach, captureFull, captureVisible, dismissCookies, setTiming, DESKTOP, MOBILE } from "./lib/capture.js";
+import { getSettings, setSettings } from "./lib/settings.js";
+import { scanApi } from "./lib/server.js";
 import { bareHost, findOrCreateSite, findSite, nextStateUrl, normalizeUrl, savePage } from "./lib/pool.js";
 import { robotsFor } from "./lib/robots.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_DEPTH = 3;
 const MAX_PER_SECTION = 5;
-const DELAY_MS = 4000;
 const SKIP_EXT = /\.(pdf|jpe?g|png|gif|webp|avif|svg|ico|zip|rar|mp4|webm|mov|mp3|wav|docx?|xlsx?|pptx?|xml|rss|json|txt)$/i;
 const SKIP_PATH = /\/(wp-admin|wp-login|cart|checkout|account|login|signin|sign-in|logout|cdn-cgi)(\/|$)/i;
 
@@ -25,21 +26,84 @@ async function pageUrlOf(tabId) {
 }
 
 // ---- Chụp section của trang hiện tại: desktop + mobile ----
+const MAX_SCALE = 6;
+async function reloadWait(tabId) {
+  await new Promise((resolve) => {
+    const timer = setTimeout(done, 45000);
+    function onUpdated(id, info) { if (id === tabId && info.status === "complete") done(); }
+    function done() { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(onUpdated); resolve(); }
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.reload(tabId).catch(done);
+  });
+}
+/**
+ * Chụp một trang rồi (nếu bật "AI kiểm tra") nhờ AI xem từng section: section trống/lỗi thì tải lại trang và chụp lại
+ * với thời gian chờ lâu hơn, từ lần thứ 2 còn ép hiện nội dung bị ẩn bởi animation. Khi ảnh đạt: AI phân tích section,
+ * chọn loại trang và tự duyệt. Tab phải đã attach debugger.
+ */
+async function captureVerified(tabId, site, { url, title, pageId }) {
+  const cfg = await getSettings();
+  const name = new URL(url).pathname;
+  let scale = cfg.delayScale, force = false, attempt = 0, res;
+  try {
+    for (;;) {
+      setTiming({ scale, force });
+      const desktop = await captureFull(tabId, DESKTOP);
+      const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
+      const t = await chrome.tabs.get(tabId);
+      res = await savePage(site, { url, title: title || t.title || "", desktop, mobile, pageId });
+      pageId = res.id;
+      if (!cfg.autoReview) return res;
+      let v;
+      try { v = await scanApi("review", res.id); }
+      catch (e) { await log(`AI chưa kiểm tra được ${name}: ${e.message}`, false); return res; }
+      if (!v.bad?.length) break;
+      const why = [...new Set(v.bad.map((b) => b.reason).filter(Boolean))].slice(0, 2).join("; ");
+      if (attempt >= cfg.maxRetries) { await log(`${name}: còn ${v.bad.length}/${v.checked} section trống/lỗi sau ${attempt} lần chụp lại (${why})`, false); break; }
+      attempt++;
+      scale = Math.min(MAX_SCALE, Math.max(scale, 1) * 1.8);
+      force = attempt >= 2;
+      await log(`${name}: ${v.bad.length}/${v.checked} section trống/lỗi (${why}). Chụp lại chậm hơn ×${scale.toFixed(1)}${force ? ", ép hiện nội dung" : ""} (lần ${attempt})`, false);
+      await reloadWait(tabId);
+      await dismissCookies(tabId);
+      await sleep(Math.round(3000 * scale));
+    }
+  } finally {
+    setTiming({});
+  }
+  try {
+    const f = await scanApi("finalize-page", res.id);
+    res.final = f;
+    await log(f.approved ? `${name}: AI đã phân tích ${f.analyzed} section, loại trang "${f.page_type}", tự duyệt` : `${name}: cần duyệt tay (${Math.round(f.ok_ratio * 100)}% section đạt)`, f.approved);
+  } catch (e) {
+    await log(`AI chưa phân tích được ${name}: ${e.message}`, false);
+  }
+  return res;
+}
+/** Cuối lượt quét: AI phân tích website (nội dung, ngành nghề, style) và gắn tag. */
+async function finishSite(site, force) {
+  if (!(await getSettings()).autoReview) return;
+  try {
+    const r = await scanApi("finalize-site", site.id, { force });
+    if (r.analysis) await log(`${site.title}: ${r.analysis.industry} · ${r.analysis.style_tags.slice(0, 3).join(", ")}`);
+  } catch (e) {
+    await log(`AI chưa phân tích được website ${site.title}: ${e.message}`, false);
+  }
+}
 async function capturePage(tabId) {
   const { tab, url } = await pageUrlOf(tabId);
+  const site = await findOrCreateSite(url, tab.title);
+  let r;
   await attach(tabId);
   try {
-    const desktop = await captureFull(tabId, DESKTOP);
-    const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
-    const site = await findOrCreateSite(url, tab.title);
-    const r = await savePage(site, { url, title: tab.title ?? "", desktop, mobile });
-    await log(`Đã chụp ${r.sections} section ${new URL(url).pathname}${mobile ? "" : " (không có mobile)"}`);
-    return { ...r, siteId: site.id };
+    r = await captureVerified(tabId, site, { url, title: tab.title ?? "" });
+    await log(`Đã chụp ${r.sections} section ${new URL(url).pathname}`);
   } finally {
     await detach(tabId);
   }
+  await finishSite(site, false);
+  return { ...r, siteId: site.id };
 }
-
 // ---- Chụp lại một trang từ admin: tab mở với #siteatlas-recapture=<pageId> ----
 const RECAPTURE = /#siteatlas-recapture=(\d+)$/;
 const recapturing = new Set();
@@ -57,15 +121,14 @@ async function recapture(tabId, pageId) {
   await attach(tabId);
   try {
     const t = await chrome.tabs.get(tabId);
-    const desktop = await captureFull(tabId, DESKTOP);
-    const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
-    const r = await savePage(site, { url: row.url, title: t.title ?? "", desktop, mobile, pageId: row.id });
-    await log(`Đã chụp lại ${r.sections} section ${new URL(row.url).pathname}${mobile ? "" : " (không có mobile)"}`);
+    const r = await captureVerified(tabId, site, { url: row.url, title: t.title ?? "", pageId: row.id });
+    await log(`Đã chụp lại ${r.sections} section ${new URL(row.url).pathname}`);
   } finally {
     await detach(tabId);
   }
+  await finishSite(site, false);
 }
-// ---- Thêm URL thủ công từ admin: #siteatlas-capture (một trang) hoặc #siteatlas-crawl=<số trang> ----
+// ---- Quét từ admin: #siteatlas-scan=<số trang> (1 = chỉ trang này); cũ: #siteatlas-capture, #siteatlas-crawl=<số trang> ----
 async function prepareTab(tabId) {
   await chrome.scripting.executeScript({
     target: { tabId }, func: () => history.replaceState(null, "", location.pathname + location.search),
@@ -79,19 +142,20 @@ async function addByUrl(tabId, crawlMax) {
     return;
   }
   await dismissCookies(tabId);
-  await sleep(3000);
+  await sleep(Math.round(3000 * (await getSettings()).delayScale));
   await capturePage(tabId);
 }
-const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+))$/;
+const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+)|(scan)=(\d+))$/;
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   const m = info.status === "complete" && tab.url?.match(AUTO);
   if (!m || recapturing.has(tabId)) return;
   recapturing.add(tabId);
-  const job = m[1] ? recapture(tabId, Number(m[2])) : addByUrl(tabId, m[4] ? Number(m[5]) : 0);
+  const pages = m[4] ? Number(m[5]) : m[6] ? Number(m[7]) : 0;
+  const job = m[1] ? recapture(tabId, Number(m[2])) : addByUrl(tabId, pages > 1 ? pages : 0);
   job
     .then(() => chrome.tabs.remove(tabId).catch(() => {}))
     .catch(async (e) => {
-      await log(`${m[1] ? "Chụp lại section" : "Thêm URL"} lỗi: ${e.message}`, false);
+      await log(`${m[1] ? "Chụp lại section" : "Quét"} lỗi: ${e.message}`, false);
       chrome.action.setBadgeText({ text: "!" });
       chrome.action.setBadgeBackgroundColor({ color: "#d92d3a" });
     })
@@ -130,6 +194,7 @@ const sectionOf = (url) => {
 
 async function runCrawl(fromTabId, maxPages) {
   const { tab: from, url: start } = await pageUrlOf(fromTabId);
+  const cfg = await getSettings();
   const robots = await robotsFor(new URL(start).origin);
   if (!robots(start)) throw new Error("robots.txt của website này không cho phép crawl tự động.");
   const site = await findOrCreateSite(start, from.title);
@@ -155,7 +220,7 @@ async function runCrawl(fromTabId, maxPages) {
       await status({ current: url });
       try {
         await waitForLoad(tab.id, url);
-        await sleep(3000);
+        await sleep(Math.round(3000 * cfg.delayScale));
         if (crawl.stop) break;
         const t = await chrome.tabs.get(tab.id);
         const finalUrl = normalizeUrl(t.url ?? "") ?? url;
@@ -164,12 +229,10 @@ async function runCrawl(fromTabId, maxPages) {
         seen.add(finalUrl);
 
         await dismissCookies(tab.id);
-        const desktop = await captureFull(tab.id, DESKTOP);
-        const mobile = await captureFull(tab.id, MOBILE).catch(() => undefined);
         const [{ result: hrefs }] = depth < MAX_DEPTH
           ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll("a[href]")].map((a) => a.href) })
           : [{ result: [] }];
-        await savePage(site, { url: finalUrl, title: t.title ?? "", desktop, mobile });
+        await captureVerified(tab.id, site, { url: finalUrl, title: t.title ?? "" });
         done++;
 
         for (const href of hrefs ?? []) {
@@ -190,7 +253,7 @@ async function runCrawl(fromTabId, maxPages) {
         await log(`Lỗi ${new URL(url).pathname}: ${e.message}`, false);
         if (/No tab with id|tab was closed/i.test(e.message)) break;
       }
-      await sleep(DELAY_MS);
+      await sleep(cfg.pageDelayMs);
     }
   } finally {
     const stopped = crawl?.stop ?? false;
@@ -198,6 +261,7 @@ async function runCrawl(fromTabId, maxPages) {
     crawl = null;
     await setCrawl({ running: false, siteId: site.id, site: site.title, done, max: maxPages, errors, stopped, finishedAt: Date.now() });
     await log(`${stopped ? "Đã dừng" : "Xong"} crawl ${host}: ${done} trang${errors ? `, ${errors} lỗi` : ""}`);
+    if (done) await finishSite(site, true);
   }
 }
 
@@ -208,6 +272,8 @@ chrome.debugger.onDetach.addListener((src) => { if (crawl?.tabId === src.tabId) 
 // ---- Tin nhắn từ popup ----
 const handlers = {
   session: () => getSession(),
+  settings: () => getSettings(),
+  saveSettings: (p) => setSettings(p),
   login: async ({ email, password }) => ({ email: (await signIn(email, password)).email }),
   logout: async () => { await signOut(); return true; },
   info: async ({ tabId }) => {

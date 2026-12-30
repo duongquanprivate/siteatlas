@@ -38,3 +38,12 @@ form .btn { align-items: center; }
 footer { padding: 10px 14px; border-top: 1px solid var(--line); background: #fff; }
 footer a { color: var(--fg); text-decoration: none; font-weight: 600; }
 .note { padding: 10px 12px; border-radius: 9px; background: #fff4e2; color: #9a5b00; }
+
+.settings { padding: 8px 12px; background: #fff; border: 1px solid var(--line); border-radius: 9px; }
+.settings summary { cursor: pointer; font-weight: 600; font-size: 12.5px; }
+.settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12.5px; }
+.settings select { height: 28px; border: 1px solid var(--line); border-radius: 7px; font: inherit; background: #fff; }
+.settings input[type=number] { width: 52px; height: 26px; padding: 0 6px; text-align: center; }
+.settings .check { justify-content: flex-start; align-items: flex-start; }
+.settings .check input { margin-top: 2px; }
+.settings .small { margin: 4px 0 0; }

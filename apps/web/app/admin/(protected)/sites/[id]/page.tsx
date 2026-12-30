@@ -5,6 +5,8 @@ import { fmtDate } from "../../../../../lib/format";
 import PageGrid from "../../../../../components/PageGrid";
 import PageHeader from "../../../../../components/admin/PageHeader";
 import Status from "../../../../../components/admin/Status";
+import SiteProfile from "../../../../../components/admin/SiteProfile";
+import SiteAnalysis from "../../../../../components/admin/SiteAnalysis";
 import Icon from "../../../../../components/admin/Icon";
 
 export default async function SiteDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -27,6 +29,7 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         actions={<>
           <a className="adm-btn" href={site.source_url} target="_blank" rel="noreferrer">{site.source}<Icon name="external" size={13} /></a>
           <a className="adm-btn" href={site.url} target="_blank" rel="noreferrer">Mở website<Icon name="external" size={13} /></a>
+          <a className="adm-btn primary" href={`${site.url.split("#")[0]}#siteatlas-scan=20`} target="_blank" rel="noreferrer" title="Mở website, extension tự quét tối đa 20 trang, AI phân tích và tự duyệt"><Icon name="refresh" size={14} />Quét lại website</a>
           {by("unqualified") > 0 && <Link className="adm-btn primary" href={`/admin/pool/review?site=${site.id}`}>Duyệt nhanh · {by("unqualified")}</Link>}
         </>}
       />
@@ -36,6 +39,8 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         <div className="adm-stat"><span className="label">Chờ duyệt</span><b>{by("unqualified")}</b></div>
         <div className="adm-stat"><span className="label">Đã duyệt</span><b>{by("qualified")}</b></div>
       </section>
+      <SiteAnalysis siteId={site.id} initial={((site as { ai_analysis?: unknown }).ai_analysis ?? null) as never} hasImages={list.some((p) => p.screenshot_path)} />
+      <SiteProfile profile={(site as { profile?: unknown }).profile as never} />
       <PageGrid pages={list} showSite={false} />
     </>
   );

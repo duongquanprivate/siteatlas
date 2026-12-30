@@ -1,10 +1,15 @@
 // Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): full-page, desktop 1440px và mobile 390px @2x.
 import { analyzeTab } from "./profile.js";
+import { collectAnimations } from "./animations.js";
 export const DESKTOP = { width: 1440, height: 900, dsf: 1, mobile: false };
 export const MOBILE = { width: 390, height: 844, dsf: 2, mobile: true };
 export const MAX_HEIGHT = 12000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Hệ số thời gian chờ (cài đặt "Tốc độ chụp" × hệ số tăng khi chụp lại) và chế độ ép hiện nội dung.
+let TIMING = { scale: 1, force: false };
+export function setTiming(t = {}) { TIMING = { scale: 1, force: false, ...t }; }
+const wait = (ms) => sleep(Math.round(ms * TIMING.scale));
 const send = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
 
 export async function attach(tabId) {
@@ -19,12 +24,57 @@ export async function detach(tabId) {
 }
 
 // Cuộn hết trang để ảnh lazy-load hiện ra, rồi về đầu trang.
-const SCROLL = `(async () => {
-  const step = innerHeight * 0.8;
+const scrollScript = () => `(async () => {
+  const step = innerHeight * 0.8, d = ${Math.round(400 * TIMING.scale)};
   for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${MAX_HEIGHT}); y += step) {
-    scrollTo(0, y); await new Promise(r => setTimeout(r, 400));
+    scrollTo(0, y); await new Promise(r => setTimeout(r, d));
   }
-  scrollTo(0, 0); await new Promise(r => setTimeout(r, 500)); return true;
+  scrollTo(0, 0); await new Promise(r => setTimeout(r, ${Math.round(1000 * TIMING.scale)})); return true;
+})()`;
+// Ép ảnh lazy-load tải ngay, rồi chờ ảnh và font tải xong (tối đa maxMs).
+const prepareScript = (maxMs) => `(async () => {
+  for (const img of document.querySelectorAll("img")) {
+    img.loading = "eager";
+    const d = img.dataset, src = d.src || d.lazySrc || d.original || d.lazy;
+    if (src && (!img.currentSrc || img.naturalWidth === 0)) img.src = src;
+    if (d.srcset) img.srcset = d.srcset;
+  }
+  for (const s of document.querySelectorAll("source[data-srcset]")) s.srcset = s.dataset.srcset;
+  for (const v of document.querySelectorAll("video[preload=none]")) v.preload = "auto";
+  await Promise.race([
+    Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.addEventListener("load", r, { once: true }); i.addEventListener("error", r, { once: true }); }))),
+    new Promise((r) => setTimeout(r, ${Math.round(maxMs)})),
+  ]);
+  try { await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2000))]); } catch {}
+  return true;
+})()`;
+// Chế độ ép hiện nội dung (dùng khi chụp lại vì section trống): phần tử đang ẩn bởi animation chờ cuộn (opacity 0) được hiện lên.
+const FORCE_ON = `(() => {
+  const st = document.createElement("style");
+  st.id = "__sa_force";
+  st.textContent = '[data-aos],[data-sal],[data-scroll],.wow,.aos-init,[class*="reveal"],[class*="fade-in"],[class*="fadeIn"]{opacity:1!important;transform:none!important;visibility:visible!important}';
+  document.head.appendChild(st);
+  const SKIP = /modal|popup|dropdown|menu|tooltip|cookie|consent|overlay|drawer|lightbox|toast|dialog|search|popover|banner/i;
+  const saved = [];
+  for (const el of document.body.querySelectorAll("*")) {
+    const s = getComputedStyle(el);
+    if (parseFloat(s.opacity) > 0.05 || s.display === "none" || s.position === "fixed") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 100 || r.height < 30) continue;
+    if (SKIP.test((typeof el.className === "string" ? el.className : "") + " " + el.id + " " + (el.getAttribute("role") || ""))) continue;
+    if (el.closest('[aria-hidden="true"],dialog,[role=dialog],[role=menu]')) continue;
+    if (!el.textContent.trim() && !el.querySelector("img,svg,video,picture,canvas")) continue;
+    saved.push([el, el.getAttribute("style")]);
+    el.style.setProperty("opacity", "1", "important");
+    el.style.setProperty("visibility", "visible", "important");
+    if (s.transform !== "none") el.style.setProperty("transform", "none", "important");
+  }
+  window.__saForced = saved;
+})()`;
+const FORCE_OFF = `(() => {
+  document.getElementById("__sa_force")?.remove();
+  for (const [el, css] of window.__saForced || []) css === null ? el.removeAttribute("style") : el.setAttribute("style", css);
+  window.__saForced = null;
 })()`;
 
 // ---- Chụp theo section ----
@@ -107,15 +157,18 @@ async function captureSections(tabId, dev, pageHeight) {
       // đi qua section theo từng màn hình để nội dung tải chậm kịp hiện
       for (let y = s.y; y < s.y + s.height; y += dev.height * 0.8) {
         await send(tabId, "Runtime.evaluate", { expression: `scrollTo(0, ${Math.round(y)})` });
-        await sleep(600);
+        await wait(600);
       }
-      await sleep(500);
+      await wait(500);
+      await send(tabId, "Runtime.evaluate", { expression: prepareScript(3000 * TIMING.scale), awaitPromise: true }).catch(() => {}); // ảnh trong vùng này phải tải xong rồi mới chụp
+      // quét animation của phần tử trong vùng này khi hiệu ứng đang chạy, gắn với ảnh section
+      const animations = await collectAnimations(send, tabId, s.y, s.y + s.height);
       const { data } = await send(tabId, "Page.captureScreenshot", {
         format: "jpeg", quality: 80, captureBeyondViewport: true,
         clip: { x: 0, y: s.y, width: dev.width, height: s.height, scale: 1 },
       });
-      out.push({ blob: b64ToBlob(data), y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part });
-      await sleep(400);
+      out.push({ blob: b64ToBlob(data), y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part, animations });
+      await wait(400);
     }
   } finally {
     await send(tabId, "Runtime.evaluate", { expression: THAW }).catch(() => {});
@@ -137,8 +190,10 @@ export async function captureFull(tabId, dev) {
   });
   if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   try {
-    await sleep(1500);
-    await send(tabId, "Runtime.evaluate", { expression: SCROLL, awaitPromise: true });
+    await wait(1500);
+    await send(tabId, "Runtime.evaluate", { expression: scrollScript(), awaitPromise: true });
+    await send(tabId, "Runtime.evaluate", { expression: prepareScript(6000 * TIMING.scale), awaitPromise: true }).catch(() => {});
+    if (TIMING.force) await send(tabId, "Runtime.evaluate", { expression: FORCE_ON }).catch(() => {});
     const m = await send(tabId, "Page.getLayoutMetrics");
     const size = m.cssContentSize ?? m.contentSize;
     const height = Math.max(dev.height, Math.min(Math.ceil(size.height), MAX_HEIGHT));
@@ -150,6 +205,7 @@ export async function captureFull(tabId, dev) {
     const sections = await captureSections(tabId, dev, height).catch(() => []); // lỗi section không làm hỏng ảnh toàn trang
     return { blob: b64ToBlob(data), width: dev.width, height, sections, profile };
   } finally {
+    if (TIMING.force) await send(tabId, "Runtime.evaluate", { expression: FORCE_OFF }).catch(() => {});
     await send(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
     if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
     await send(tabId, "Runtime.evaluate", { expression: `scrollTo(0, ${Number(result?.value) || 0})` }).catch(() => {});

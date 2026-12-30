@@ -39,6 +39,27 @@
       </div>
     </section>
 
+    <details class="settings" id="settings">
+      <summary>Tốc độ &amp; AI</summary>
+      <label>Tốc độ chụp
+        <select id="delayScale">
+          <option value="0.5">Nhanh (×0.5)</option>
+          <option value="1">Bình thường (×1)</option>
+          <option value="1.5">Chậm (×1.5)</option>
+          <option value="2">Chậm hơn (×2)</option>
+          <option value="3">Rất chậm (×3)</option>
+          <option value="5">Cực chậm (×5)</option>
+        </select>
+      </label>
+      <p class="muted small">Nhân mọi thời gian chờ khi cuộn, chờ ảnh và animation. Trang tải chậm hoặc section bị trống thì chọn chậm hơn.</p>
+      <label>Nghỉ giữa các trang khi crawl
+        <span><input id="pageDelay" type="number" min="1" max="60" step="1" /> giây</span>
+      </label>
+      <label class="check"><input id="autoReview" type="checkbox" /> AI kiểm tra, chụp lại section trống/lỗi, phân tích và tự duyệt</label>
+      <label>Số lần chụp lại tối đa
+        <span><input id="maxRetries" type="number" min="0" max="4" step="1" /> lần</span>
+      </label>
+    </details>
     <p id="msg" class="msg" hidden></p>
     <ul id="logs" class="logs"></ul>
   </main>

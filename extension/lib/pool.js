@@ -96,7 +96,7 @@ async function saveSections(site, pageId, { desktop, mobile }) {
     for (const [i, s] of (shot?.sections ?? []).entries()) {
       const path = `${prefix}/${letter}-${String(i + 1).padStart(2, "0")}.jpg`;
       await upload(path, s.blob);
-      result[key].push({ i: i + 1, path, y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part });
+      result[key].push({ i: i + 1, path, y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part, animations: s.animations ?? [] });
     }
   }
   try {

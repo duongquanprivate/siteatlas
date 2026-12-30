@@ -12,10 +12,10 @@ export default function AddUrlForm() {
     try { u = new URL(/^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`); }
     catch { return setMsg({ ok: false, text: "URL không hợp lệ." }); }
     if (!u.hostname.includes(".")) return setMsg({ ok: false, text: "URL không hợp lệ." });
-    u.hash = mode === "page" ? "siteatlas-capture" : `siteatlas-crawl=${mode}`;
+    u.hash = `siteatlas-scan=${mode === "page" ? 1 : mode}`;
     const w = window.open(u.href, "_blank");
     if (!w) return setMsg({ ok: false, text: "Trình duyệt chặn mở tab mới. Hãy cho phép popup cho trang này." });
-    setMsg({ ok: true, text: "Đã mở tab mới. Extension sẽ tự quét và lưu ảnh, xong tab tự đóng. Cần cài extension bản mới nhất và đã đăng nhập." });
+    setMsg({ ok: true, text: "Đã mở tab mới. Extension tự quét từng section, AI kiểm tra và chụp lại phần bị trống, rồi phân tích và tự duyệt. Xong tab tự đóng. Cần extension bản mới nhất và đã đăng nhập." });
     setValue("");
   };
   return (
@@ -29,7 +29,7 @@ export default function AddUrlForm() {
         <option value="50">Cả website · tối đa 50 trang</option>
         <option value="100">Cả website · tối đa 100 trang</option>
       </select>
-      <button type="submit" className="adm-btn primary"><Icon name="plug" size={14} />Quét</button>
+      <button type="submit" className="adm-btn primary"><Icon name="plug" size={14} />Quét &amp; phân tích</button>
       {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}
     </form>
   );

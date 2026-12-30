@@ -17,6 +17,7 @@ const int = (v: unknown, def: number, min: number, max: number) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : def;
 };
+const bool = (v: unknown) => (typeof v === "boolean" ? v : null);
 const pathOf = (url: string) => {
   const u = new URL(url);
   return u.pathname + (u.hash.startsWith("#state-") ? u.hash : "");
@@ -28,6 +29,7 @@ interface Row {
   site_id: number; site_title: string; site_url: string; source: string;
   screenshot_path: string; width: number | null; height: number | null; mobile_path: string | null; mobile_height: number | null;
   tags: { category: string; name: string }[]; total?: number;
+  matched_sections?: { device: string; index: number }[] | null;
 }
 
 function design(r: Row) {
@@ -41,6 +43,7 @@ function design(r: Row) {
       desktop: { url: imageUrl(r.screenshot_path), width: r.width ?? 1440, height: r.height, slices: sliceCount(r.height) },
       ...(r.mobile_path ? { mobile: { url: imageUrl(r.mobile_path), width: 390, height: r.mobile_height, slices: sliceCount(r.mobile_height) } } : {}),
     },
+    ...(r.matched_sections ? { matched_sections: r.matched_sections } : {}),
     library_url: `${SITE}/admin/sites/${r.site_id}`,
   };
 }
@@ -66,7 +69,7 @@ export const TOOLS = [
     name: "search_designs",
     title: "Tìm thiết kế",
     description:
-      "Search approved website screenshots in the Siteatlas library. Filters combine with AND across groups and OR inside a group. Returns screens with site, page path, page type, tags and image URLs (desktop 1440px full-page, mobile 390px). Use get_design to see a screen, get_screenshot to page through a long screenshot, get_site for every screen of one website.",
+      "Search approved website screenshots in the Siteatlas library. Filters combine with AND across groups and OR inside a group. The section_* filters match pages that have at least one section meeting ALL the chosen section conditions (AI-classified); matching sections are listed in `matched_sections` (device + index, use with get_section). Returns screens with site, page path, page type, tags and image URLs (desktop 1440px full-page, mobile 390px). Use get_design to see a screen, get_screenshot to page through a long screenshot, get_site for every screen of one website.",
     inputSchema: {
       type: "object",
       properties: {
@@ -76,6 +79,12 @@ export const TOOLS = [
         site_types: { type: "array", items: { type: "string" }, description: "Site types from list_filters, e.g. ['Portfolio']." },
         subjects: { type: "array", items: { type: "string" }, description: "Subjects / industries from list_filters, e.g. ['Architecture']." },
         tags: { type: "array", items: { type: "string" }, description: "Any tag names that must all be present (any category)." },
+        section_device: { type: "string", enum: ["desktop", "mobile"], description: "Restrict the section_* filters to one device. Default: either." },
+        section_has_image: { type: "boolean", description: "Section filter: true = has photos/illustrations/mockups, false = none." },
+        section_has_text: { type: "boolean", description: "Section filter: has readable text." },
+        section_has_heading: { type: "boolean", description: "Section filter: has a prominent heading." },
+        section_columns: { type: "integer", minimum: 1, maximum: 6, description: "Section filter: number of columns in the section layout." },
+        section_asymmetric: { type: "boolean", description: "Section filter: true = asymmetric layout (uneven columns / offset blocks)." },
         require_mobile: { type: "boolean", description: "Only screens that also have a mobile screenshot.", default: false },
         limit: { type: "integer", minimum: 1, maximum: 30, default: 12 },
         offset: { type: "integer", minimum: 0, default: 0, description: "For pagination." },
@@ -122,7 +131,7 @@ export const TOOLS = [
     name: "get_section",
     title: "Xem từng section",
     description:
-      "A page is also captured section by section (header, each content block, footer), each as its own image. Without `index` this lists the sections (position, tag, heading text). With `index` it returns that section as an image. Prefer this over get_screenshot when you want to analyse one block of a page.",
+      "A page is also captured section by section (header, each content block, footer), each as its own image. Without `index` this lists the sections (position, tag, heading text). With `index` it returns that section as an image plus every animation detected in it with its source code (CSS @keyframes and rules, transitions, Web Animations, GSAP/ScrollTrigger calls, data-* attributes). Prefer this over get_screenshot when you want to analyse one block of a page.",
     inputSchema: {
       type: "object",
       properties: {
@@ -138,7 +147,7 @@ export const TOOLS = [
   {
     name: "get_site",
     title: "Xem website",
-    description: "Get one website with its tags and every approved screen (page and UI state) captured from it, to study a full site flow.",
+    description: "Get one website with its tags, its AI analysis (what the site is about, industry, site type, design style), its tech profile (fonts, type scale, grid/container/breakpoints, technologies) and every approved screen (page and UI state) captured from it, to study a full site flow.",
     inputSchema: {
       type: "object",
       properties: { site_id: { type: "integer" } },
@@ -181,6 +190,12 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
         need_mobile: args.require_mobile === true,
         lim: limit,
         off: offset,
+        sec_device: args.section_device === "desktop" || args.section_device === "mobile" ? args.section_device : null,
+        sec_has_image: bool(args.section_has_image),
+        sec_has_text: bool(args.section_has_text),
+        sec_has_heading: bool(args.section_has_heading),
+        sec_columns: args.section_columns === undefined ? null : int(args.section_columns, 1, 1, 6),
+        sec_asymmetric: bool(args.section_asymmetric),
       });
       if (error) throw new Error(error.message);
       const rows = (data ?? []) as Row[];
@@ -251,30 +266,44 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
       if (!list.length) throw new ToolError(`Thiết kế #${id} chưa có ảnh section ${device}. Hãy chụp lại trang bằng extension bản mới.`);
       const sections = list.map((s) => ({
         index: s.i, tag: s.tag, heading: s.heading || null, y: s.y, height: s.height, part: s.part || null, url: imageUrl(s.path), analysis: s.analysis ?? null,
+        animation_count: (s.animations ?? []).length,
+        animations: (s.animations ?? []).map((a: any) => `${a.kind}: ${a.name}${a.duration ? ` ${a.duration}s` : ""}${a.easing ? ` ${a.easing}` : ""} on ${a.example}`),
       }));
       if (args.index === undefined) return json({ id, device, count: sections.length, sections });
       const index = int(args.index, 1, 1, list.length);
       const s = list[index - 1];
       const img = await sliceImage(s.path, device, 0, { cssHeight: s.height + 1 });
       const label = [s.tag, s.heading].filter(Boolean).join(" · ");
+      const anims = (s.animations ?? []) as any[];
+      const animText = anims.length
+        ? "Animation của section này (kèm code):\n\n" + anims.map((a, n) => `${n + 1}. [${a.kind}] ${a.name} — ${[a.duration ? `${a.duration}s` : "", a.easing, a.delay ? `delay ${a.delay}s` : ""].filter(Boolean).join(", ")} — trên ${a.example}${a.count > 1 ? ` (+${a.count - 1})` : ""}${a.note ? `\n${a.note}` : ""}${a.code ? `\n${a.code}` : ""}`).join("\n\n")
+        : "Section này không có animation được phát hiện.";
       return {
         content: [
           { type: "text", text: `#${id} ${device} — section ${index}/${list.length} (${label}), cao ${s.height}px, từ y=${s.y}. Ảnh gốc: ${imageUrl(s.path)}` },
           { type: "image", data: img.data, mimeType: img.mimeType },
+          { type: "text", text: animText },
         ],
-        structuredContent: { id, device, index, count: list.length, section: sections[index - 1] },
+        structuredContent: { id, device, index, count: list.length, section: sections[index - 1], animations: anims },
       };
     }
     case "get_site": {
       const siteId = int(args.site_id, NaN, 1, Number.MAX_SAFE_INTEGER);
       if (!Number.isFinite(siteId)) throw new ToolError("Thiếu site_id.");
-      const { data: site } = await db.from("sites").select("id, title, url, source, source_url, published_at").eq("id", siteId).maybeSingle();
+      const { data: site } = await db.from("sites").select("*").eq("id", siteId).maybeSingle(); // "*" để vẫn chạy khi chưa có cột profile
       if (!site) throw new ToolError(`Không tìm thấy website #${siteId}.`);
       const { data: tags } = await db.from("site_tags").select("tags(category, name)").eq("site_id", siteId);
       const { data: rows, error } = await db.rpc("search_pages", { lim: 30 }).eq("site_id", siteId);
       if (error) throw new Error(error.message);
       return json({
-        site: { ...site, tags: (tags ?? []).map((t: any) => t.tags) },
+        site: {
+          id: site.id, title: site.title, url: site.url, source: site.source, source_url: site.source_url, published_at: site.published_at,
+          tags: (tags ?? []).map((t: any) => t.tags),
+        },
+        // Font chữ, grid, công nghệ do extension ghi nhận
+        tech_profile: site.profile ?? null,
+        // AI phân tích: nội dung, ngành nghề, style của website
+        ai_analysis: site.ai_analysis ?? null,
         screens: ((rows ?? []) as Row[]).map(design),
       });
     }

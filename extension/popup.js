@@ -96,7 +96,7 @@ $("logout").addEventListener("click", async () => { await call("logout"); await 
 
 $("capPage").addEventListener("click", (e) => busy(e.currentTarget, async () => {
   const r = await call("capturePage", { tabId });
-  message(r.pool === "unqualified" ? "Đã lưu vào unqualified pool." : `Đã cập nhật ảnh (trang đang ở mục ${r.pool}).`);
+  message(r.final?.approved ? "Đã chụp, AI phân tích và tự duyệt." : r.final ? "Đã chụp. Còn section chưa đạt, cần duyệt tay." : r.pool === "unqualified" ? "Đã lưu vào unqualified pool." : `Đã cập nhật ảnh (trang đang ở mục ${r.pool}).`);
 }));
 $("capState").addEventListener("click", (e) => busy(e.currentTarget, async () => {
   await call("captureState", { tabId });
@@ -111,5 +111,21 @@ $("crawlBtn").addEventListener("click", async () => {
 });
 $("stopBtn").addEventListener("click", async () => { await call("stopCrawl"); });
 
+// Cài đặt tốc độ chụp
+async function loadSettings() {
+  const s = await call("settings");
+  const sel = $("delayScale");
+  if (![...sel.options].some((o) => Number(o.value) === s.delayScale)) sel.add(new Option(`×${s.delayScale}`, String(s.delayScale)));
+  sel.value = String(s.delayScale);
+  $("pageDelay").value = Math.round(s.pageDelayMs / 1000);
+  $("autoReview").checked = s.autoReview;
+  $("maxRetries").value = s.maxRetries;
+}
+const saveSettings = () => call("saveSettings", {
+  delayScale: Number($("delayScale").value), pageDelayMs: Number($("pageDelay").value) * 1000,
+  autoReview: $("autoReview").checked, maxRetries: Number($("maxRetries").value),
+}).catch((e) => message(e.message, false));
+for (const id of ["delayScale", "pageDelay", "autoReview", "maxRetries"]) $(id).addEventListener("change", saveSettings);
 chrome.storage.onChanged.addListener((_c, area) => { if (area === "session") { renderCrawl(); renderLogs(); } });
 await render();
+await loadSettings().catch(() => {});

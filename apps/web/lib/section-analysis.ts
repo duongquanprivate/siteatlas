@@ -10,6 +10,7 @@ export interface SectionAnalysis {
   columns: number;        // số cột layout (1..6)
   asymmetric: boolean;    // layout bất đối xứng
   model?: string;
+  edited?: boolean;       // người duyệt đã sửa tay
   at?: string;
 }
 

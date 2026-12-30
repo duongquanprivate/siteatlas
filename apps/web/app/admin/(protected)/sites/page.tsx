@@ -6,6 +6,7 @@ import Tabs from "../../../../components/admin/Tabs";
 import Pager from "../../../../components/admin/Pager";
 import Status from "../../../../components/admin/Status";
 import AddUrlForm from "../../../../components/admin/AddUrlForm";
+import AnalyzeAllSites from "../../../../components/admin/AnalyzeAllSites";
 import Icon from "../../../../components/admin/Icon";
 
 export const metadata = { title: "Website · Siteatlas Admin" };
@@ -29,6 +30,10 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
     .range((current - 1) * PAGE_SIZE, current * PAGE_SIZE - 1);
   if (status) q = q.eq("crawl_status", status);
   const { data, count } = await q;
+  // Phân tích AI (cột có thể chưa tồn tại nếu chưa chạy migration 0013)
+  const { data: ai } = await db.from("sites").select("id, ai_analysis").range(0, 4999);
+  const analysis = new Map((ai ?? []).map((r: any) => [r.id as number, r.ai_analysis as { industry?: string; style_tags?: string[] } | null]));
+  const missing = ai ? (ai as any[]).filter((r) => !r.ai_analysis).map((r) => r.id as number) : [];
   const qs = (o: Record<string, string | number>) =>
     "?" + new URLSearchParams(Object.entries({ status, ...o }).filter(([, v]) => v !== "" && String(v) !== "1").map(([k, v]) => [k, String(v)]));
 
@@ -36,6 +41,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
       <AddUrlForm />
+      <AnalyzeAllSites ids={missing} />
       <Tabs items={counts.filter(([s, n]) => !s || n > 0 || s === status).map(([s, n]) => ({
         href: s ? `?status=${s}` : "?", label: s ? STATUS_LABEL[s] : "Tất cả", count: n, on: s === status,
       }))} />
@@ -48,7 +54,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
                 <td>
                   <Link href={`/admin/sites/${s.id}`} className="adm-cell-site">
                     <span className="adm-fav">{s.title.slice(0, 1).toUpperCase()}</span>
-                    <span><b>{s.title}</b><small>{new URL(s.url).hostname}</small></span>
+                    <span><b>{s.title}</b><small>{new URL(s.url).hostname}{analysis.get(s.id)?.industry ? ` · ${analysis.get(s.id)!.industry}` : ""}</small></span>
                   </Link>
                 </td>
                 <td><a href={s.source_url} target="_blank" rel="noreferrer" className="adm-chip">{s.source}<Icon name="external" size={11} /></a></td>
