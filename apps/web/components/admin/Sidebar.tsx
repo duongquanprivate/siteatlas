@@ -12,6 +12,7 @@ const GROUPS = [
   ] },
   { label: "Cài đặt", items: [
     { href: "/admin/mcp", label: "MCP cho AI", icon: "sparkle" },
+    { href: "/admin/bots", label: "Trình duyệt", icon: "monitor" },
     { href: "/admin/integrations", label: "Kết nối", icon: "plug" },
     { href: "/admin/extension", label: "Chrome extension", icon: "puzzle" },
   ] },

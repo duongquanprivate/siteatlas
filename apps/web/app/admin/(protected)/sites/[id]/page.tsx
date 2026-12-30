@@ -7,6 +7,7 @@ import PageHeader from "../../../../../components/admin/PageHeader";
 import Status from "../../../../../components/admin/Status";
 import SiteProfile from "../../../../../components/admin/SiteProfile";
 import BrandVoice from "../../../../../components/admin/BrandVoice";
+import RunScanButton from "../../../../../components/admin/RunScanButton";
 import ScanProgress from "../../../../../components/admin/ScanProgress";
 import SiteAnalysis from "../../../../../components/admin/SiteAnalysis";
 import DeleteSiteButton from "../../../../../components/admin/DeleteSiteButton";
@@ -34,7 +35,7 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         actions={<>
           <a className="adm-btn" href={site.source_url} target="_blank" rel="noreferrer">{site.source}<Icon name="external" size={13} /></a>
           <a className="adm-btn" href={site.url} target="_blank" rel="noreferrer">Mở website<Icon name="external" size={13} /></a>
-          <a className="adm-btn primary" href={`${site.url.split("#")[0]}#siteatlas-scan=20`} target="_blank" rel="noreferrer" title="Mở website, extension tự quét tối đa 20 trang, AI phân tích và tự duyệt"><Icon name="refresh" size={14} />Quét lại website</a>
+          <RunScanButton url={site.url} pages={20} />
           <DeleteSiteButton variant="button" siteId={site.id} title={site.title} pages={list.length} redirectTo="/admin/sites" />
           {by("unqualified") > 0 && <Link className="adm-btn primary" href={`/admin/pool/review?site=${site.id}`}>Duyệt nhanh · {by("unqualified")}</Link>}
         </>}

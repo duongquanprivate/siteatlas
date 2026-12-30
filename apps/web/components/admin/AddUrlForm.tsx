@@ -1,22 +1,29 @@
 "use client";
 import { useState } from "react";
+import { runOnBot } from "../../lib/run-on-bot";
+import BotPicker from "./BotPicker";
 import Icon from "./Icon";
-// Mở URL trong tab mới kèm hash; extension Siteatlas Capture nhận hash, tự quét và lưu ảnh.
+import { useBots } from "./useBots";
+// Chạy việc quét trên trình duyệt đã chọn (máy này hoặc máy khác đang mở Chrome có extension).
 export default function AddUrlForm() {
+  const bots = useBots();
   const [value, setValue] = useState("");
   const [mode, setMode] = useState("page");
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     let u: URL;
     try { u = new URL(/^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`); }
     catch { return setMsg({ ok: false, text: "URL không hợp lệ." }); }
     if (!u.hostname.includes(".")) return setMsg({ ok: false, text: "URL không hợp lệ." });
-    u.hash = `siteatlas-scan=${mode === "page" ? 1 : mode}`;
-    const w = window.open(u.href, "_blank");
-    if (!w) return setMsg({ ok: false, text: "Trình duyệt chặn mở tab mới. Hãy cho phép popup cho trang này." });
-    setMsg({ ok: true, text: "Đã mở tab mới. Extension tự quét từng section, AI kiểm tra và chụp lại phần bị trống, rồi phân tích và tự duyệt. Xong tab tự đóng. Cần extension bản mới nhất và đã đăng nhập." });
-    setValue("");
+    const pages = mode === "page" ? 1 : Number(mode);
+    const plain = new URL(u.href); plain.hash = "";
+    u.hash = `siteatlas-scan=${pages}`;
+    setBusy(true);
+    const ok = await runOnBot({ chosen: bots.chosen, local: bots.local, localUrl: u.href, kind: "scan", payload: { url: plain.href, pages }, onMsg: setMsg });
+    setBusy(false);
+    if (ok) setValue("");
   };
   return (
     <form className="adm-addurl" onSubmit={submit}>
@@ -29,7 +36,8 @@ export default function AddUrlForm() {
         <option value="50">Cả website · tối đa 50 trang</option>
         <option value="100">Cả website · tối đa 100 trang</option>
       </select>
-      <button type="submit" className="adm-btn primary"><Icon name="plug" size={14} />Quét &amp; phân tích</button>
+      <BotPicker bots={bots} />
+      <button type="submit" className="adm-btn primary" disabled={busy}><Icon name="plug" size={14} />{busy ? "Đang gửi…" : "Quét & phân tích"}</button>
       {msg && <p className={`adm-card-msg ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</p>}
     </form>
   );

@@ -1,7 +1,7 @@
 // Chụp ảnh qua Chrome DevTools Protocol (chrome.debugger): desktop (rộng chỉnh được, mặc định 1920px) và mobile 390px @2x.
 import { analyzeTab } from "./profile.js";
 import { collectAnimations } from "./animations.js";
-import { step } from "./report.js";
+import { stepOf } from "./report.js";
 /** Màn hình desktop giả lập theo chiều rộng (tỉ lệ 16:9, ví dụ 1920×1080). */
 export const desktopOf = (width = 1920) => ({ width, height: Math.round((width * 9) / 16), dsf: 1, mobile: false });
 export const DESKTOP = desktopOf();
@@ -10,9 +10,11 @@ export const MAX_HEIGHT = 12000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Hệ số thời gian chờ (cài đặt "Tốc độ chụp" × hệ số tăng khi chụp lại) và chế độ ép hiện nội dung.
-let TIMING = { scale: 1, force: false };
-export function setTiming(t = {}) { TIMING = { scale: 1, force: false, ...t }; }
-const wait = (ms) => sleep(Math.round(ms * TIMING.scale));
+// Mỗi tab có hệ số riêng vì nhiều tab được chụp song song. setTiming(tabId, null) để xoá.
+const TIMINGS = new Map();
+export function setTiming(tabId, t) { if (t) TIMINGS.set(tabId, { scale: 1, force: false, ...t }); else TIMINGS.delete(tabId); }
+const timing = (tabId) => TIMINGS.get(tabId) ?? { scale: 1, force: false };
+const wait = (tabId, ms) => sleep(Math.round(ms * timing(tabId).scale));
 const send = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
 
 export async function attach(tabId) {
@@ -21,18 +23,20 @@ export async function attach(tabId) {
   } catch (e) {
     if (!/already attached/i.test(e.message)) throw new Error(`Không gắn được trình chụp vào tab: ${e.message}`);
   }
+  // Tab/cửa sổ không được chọn vẫn phải vẽ và cuộn bình thường, nếu không ảnh chụp song song sẽ trống hoặc treo
+  await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
 }
 export async function detach(tabId) {
   try { await chrome.debugger.detach({ tabId }); } catch { /* đã gỡ */ }
 }
 
 // Cuộn hết trang để ảnh lazy-load hiện ra, rồi về đầu trang.
-const scrollScript = () => `(async () => {
-  const step = innerHeight * 0.8, d = ${Math.round(400 * TIMING.scale)};
+const scrollScript = (tabId) => `(async () => {
+  const step = innerHeight * 0.8, d = ${Math.round(400 * timing(tabId).scale)};
   for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${MAX_HEIGHT}); y += step) {
     scrollTo(0, y); await new Promise(r => setTimeout(r, d));
   }
-  scrollTo(0, 0); await new Promise(r => setTimeout(r, ${Math.round(1000 * TIMING.scale)})); return true;
+  scrollTo(0, 0); await new Promise(r => setTimeout(r, ${Math.round(1000 * timing(tabId).scale)})); return true;
 })()`;
 // Ép ảnh lazy-load tải ngay, rồi chờ ảnh và font tải xong (tối đa maxMs).
 const prepareScript = (maxMs) => `(async () => {
@@ -153,29 +157,29 @@ async function captureSections(tabId, dev, pageHeight) {
   const { result } = await send(tabId, "Runtime.evaluate", { expression: DETECT, returnByValue: true });
   const plan = planSections(result?.value?.items ?? [], pageHeight);
   const tag = dev.mobile ? "Mobile" : "Desktop";
-  if (plan.length < 2) { step(`${tag}: trang chỉ có một khối, không chia section`); return []; } // ảnh toàn trang đã đủ
-  step(`${tag}: chia trang thành ${plan.length} section`);
+  if (plan.length < 2) { stepOf(tabId, `${tag}: trang chỉ có một khối, không chia section`); return []; } // ảnh toàn trang đã đủ
+  stepOf(tabId, `${tag}: chia trang thành ${plan.length} section`);
   await send(tabId, "Runtime.evaluate", { expression: FREEZE });
   const out = [];
   try {
     for (const [idx, s] of plan.entries()) {
-      step(`${tag}: section ${idx + 1}/${plan.length} (${s.heading || s.tag}): cuộn tới, chờ nội dung hiện`);
+      stepOf(tabId, `${tag}: section ${idx + 1}/${plan.length} (${s.heading || s.tag}): cuộn tới, chờ nội dung hiện`);
       // đi qua section theo từng màn hình để nội dung tải chậm kịp hiện
       for (let y = s.y; y < s.y + s.height; y += dev.height * 0.8) {
         await send(tabId, "Runtime.evaluate", { expression: `scrollTo(0, ${Math.round(y)})` });
-        await wait(600);
+        await wait(tabId, 600);
       }
-      await wait(500);
-      await send(tabId, "Runtime.evaluate", { expression: prepareScript(3000 * TIMING.scale), awaitPromise: true }).catch(() => {}); // ảnh trong vùng này phải tải xong rồi mới chụp
+      await wait(tabId, 500);
+      await send(tabId, "Runtime.evaluate", { expression: prepareScript(3000 * timing(tabId).scale), awaitPromise: true }).catch(() => {}); // ảnh trong vùng này phải tải xong rồi mới chụp
       // quét animation của phần tử trong vùng này khi hiệu ứng đang chạy, gắn với ảnh section
-      step(`${tag}: section ${idx + 1}/${plan.length}: quét animation và chụp ảnh`);
+      stepOf(tabId, `${tag}: section ${idx + 1}/${plan.length}: quét animation và chụp ảnh`);
       const animations = await collectAnimations(send, tabId, s.y, s.y + s.height);
       const { data } = await send(tabId, "Page.captureScreenshot", {
         format: "jpeg", quality: 80, captureBeyondViewport: true,
         clip: { x: 0, y: s.y, width: dev.width, height: s.height, scale: 1 },
       });
       out.push({ blob: b64ToBlob(data), y: s.y, height: s.height, tag: s.tag, id: s.id, cls: s.cls, heading: s.heading, part: s.part, animations });
-      await wait(400);
+      await wait(tabId, 400);
     }
   } finally {
     await send(tabId, "Runtime.evaluate", { expression: THAW }).catch(() => {});
@@ -192,25 +196,25 @@ function b64ToBlob(b64) {
 /** Chụp toàn trang ở kích thước thiết bị cho trước. Tab phải đã attach debugger. */
 export async function captureFull(tabId, dev) {
   const tag = dev.mobile ? "Mobile" : "Desktop";
-  step(`${tag}: giả lập màn hình ${dev.width}×${dev.height}`);
+  stepOf(tabId, `${tag}: giả lập màn hình ${dev.width}×${dev.height}`);
   const { result } = await send(tabId, "Runtime.evaluate", { expression: "scrollY", returnByValue: true });
   await send(tabId, "Emulation.setDeviceMetricsOverride", {
     width: dev.width, height: dev.height, deviceScaleFactor: dev.dsf, mobile: dev.mobile,
   });
   if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   try {
-    await wait(1500);
-    step(`${tag}: cuộn hết trang để tải ảnh và nội dung lazy-load`);
-    await send(tabId, "Runtime.evaluate", { expression: scrollScript(), awaitPromise: true });
-    step(`${tag}: chờ ảnh và font tải xong`);
-    await send(tabId, "Runtime.evaluate", { expression: prepareScript(6000 * TIMING.scale), awaitPromise: true }).catch(() => {});
-    if (TIMING.force) { step(`${tag}: ép hiện nội dung đang bị ẩn bởi animation`, "warn"); await send(tabId, "Runtime.evaluate", { expression: FORCE_ON }).catch(() => {}); }
+    await wait(tabId, 1500);
+    stepOf(tabId, `${tag}: cuộn hết trang để tải ảnh và nội dung lazy-load`);
+    await send(tabId, "Runtime.evaluate", { expression: scrollScript(tabId), awaitPromise: true });
+    stepOf(tabId, `${tag}: chờ ảnh và font tải xong`);
+    await send(tabId, "Runtime.evaluate", { expression: prepareScript(6000 * timing(tabId).scale), awaitPromise: true }).catch(() => {});
+    if (timing(tabId).force) { stepOf(tabId, `${tag}: ép hiện nội dung đang bị ẩn bởi animation`, "warn"); await send(tabId, "Runtime.evaluate", { expression: FORCE_ON }).catch(() => {}); }
     const m = await send(tabId, "Page.getLayoutMetrics");
     const size = m.cssContentSize ?? m.contentSize;
     const height = Math.max(dev.height, Math.min(Math.ceil(size.height), MAX_HEIGHT));
-    if (!dev.mobile) step("Desktop: phân tích font chữ, grid và công nghệ của website");
+    if (!dev.mobile) stepOf(tabId, "Desktop: phân tích font chữ, grid và công nghệ của website");
     const profile = dev.mobile ? null : await analyzeTab(send, tabId); // font, grid, công nghệ (chỉ cần một lần, ở desktop)
-    step(`${tag}: chụp toàn trang (cao ${height}px)`);
+    stepOf(tabId, `${tag}: chụp toàn trang (cao ${height}px)`);
     const { data } = await send(tabId, "Page.captureScreenshot", {
       format: "jpeg", quality: 80, captureBeyondViewport: true,
       clip: { x: 0, y: 0, width: dev.width, height, scale: 1 },
@@ -218,7 +222,7 @@ export async function captureFull(tabId, dev) {
     const sections = await captureSections(tabId, dev, height).catch(() => []); // lỗi section không làm hỏng ảnh toàn trang
     return { blob: b64ToBlob(data), width: dev.width, height, sections, profile };
   } finally {
-    if (TIMING.force) await send(tabId, "Runtime.evaluate", { expression: FORCE_OFF }).catch(() => {});
+    if (timing(tabId).force) await send(tabId, "Runtime.evaluate", { expression: FORCE_OFF }).catch(() => {});
     await send(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
     if (dev.mobile) await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
     await send(tabId, "Runtime.evaluate", { expression: `scrollTo(0, ${Number(result?.value) || 0})` }).catch(() => {});

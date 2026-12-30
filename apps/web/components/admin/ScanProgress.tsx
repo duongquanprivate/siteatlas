@@ -4,11 +4,15 @@ import { useRouter } from "next/navigation";
 import { controlScan, listScanJobs, type ScanCommand } from "../../app/admin/scan-actions";
 import { ACTIVE, type ScanJob } from "../../lib/scan-jobs";
 import { SCAN_EVENT } from "./LiveRefresh";
+import { runOnBot } from "../../lib/run-on-bot";
+import BotPicker from "./BotPicker";
 import Icon from "./Icon";
+import { useBots } from "./useBots";
 const STALE_MS = 60_000; // extension báo còn sống mỗi 10 giây; quá lâu thì coi như đã tắt
 /** Tiến độ các lượt quét đang chạy: số trang đã quét trên tổng, Tạm dừng / Tiếp tục, Dừng hẳn. Không có lượt nào thì không hiện gì. */
 export default function ScanProgress({ siteId }: { siteId?: number }) {
   const router = useRouter();
+  const bots = useBots();
   const [jobs, setJobs] = useState<ScanJob[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [armed, setArmed] = useState<number | null>(null); // lượt đang chờ chạm lần 2 để dừng hẳn
@@ -65,12 +69,13 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
     send(id, "stop");
   };
   // Quét tiếp: mở website kèm hash, extension kiểm tra các trang đã quét, chụp lại trang lỗi rồi quét phần còn lại
-  const resume = (j: ScanJob) => {
+  const resume = async (j: ScanJob) => {
     if (!j.site_url) return setError("Không tìm thấy địa chỉ website của lượt quét này.");
     const u = new URL(j.site_url);
+    const plain = u.href.split("#")[0];
     u.hash = `siteatlas-resume=${j.id}`;
-    if (!window.open(u.href, "_blank")) setError("Trình duyệt chặn mở tab mới. Hãy cho phép popup cho trang này.");
-    else setError(null);
+    setError(null);
+    await runOnBot({ chosen: bots.chosen, local: bots.local, localUrl: u.href, kind: "resume", payload: { url: plain, jobId: j.id }, onMsg: (m) => setError(m && !m.ok ? m.text : null) });
   };
   if (!jobs.length) return null;
   return (
@@ -109,6 +114,7 @@ export default function ScanProgress({ siteId }: { siteId?: number }) {
               )}
               {(stale || j.status === "stopped" || j.status === "error") && (
                 <div className="scan-actions">
+                  <BotPicker bots={bots} />
                   <button type="button" className="adm-btn sm primary" onClick={() => resume(j)}
                     title="Kiểm tra lại các trang đã quét, chụp lại trang lỗi rồi quét tiếp phần còn lại">
                     <Icon name="play" size={13} />Quét tiếp

@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   download: "M12 4v11m0 0-4-4m4 4 4-4M5 19h14",
   pause: "M8 5v14M16 5v14",
   stop: "M7 7h10v10H7z",
+  monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
   undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   arrow: "M5 12h14m-6-6 6 6-6 6",

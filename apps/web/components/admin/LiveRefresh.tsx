@@ -4,7 +4,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 /** Sự kiện báo lượt quét thay đổi: ScanProgress nghe để cập nhật ngay, không chờ vòng hỏi lại. */
 export const SCAN_EVENT = "siteatlas:scan-changed";
-const TABLES = ["sites", "pages", "scan_jobs", "app_settings"] as const;
+/** Sự kiện báo trình duyệt (bot) hoặc lệnh thay đổi: danh sách bot và ô chọn "Chạy trên" nghe để cập nhật ngay. */
+export const BOT_EVENT = "siteatlas:bots-changed";
+const TABLES = ["sites", "pages", "scan_jobs", "app_settings", "bots", "bot_commands"] as const;
 const MIN_GAP = 2500;   // làm mới dữ liệu tối đa mỗi 2,5 giây dù có nhiều thay đổi liên tiếp (đang quét ghi rất nhiều dòng)
 const QUIET = 700;      // gom các thay đổi dồn dập: đợi yên 0,7 giây rồi mới làm mới
 /**
@@ -39,6 +41,8 @@ export default function LiveRefresh({ url, anonKey }: { url: string; anonKey: st
       channel.on("postgres_changes", { event: "*", schema: "public", table }, (payload) => {
         // Lượt quét: đẩy thẳng dòng mới tới thẻ tiến độ (cập nhật tức thì, không chờ gọi server)
         if (table === "scan_jobs") window.dispatchEvent(new CustomEvent(SCAN_EVENT, { detail: payload }));
+        // Bot báo mặt mỗi ~25 giây: chỉ báo cho thành phần quan tâm, không làm mới cả trang
+        if (table === "bots" || table === "bot_commands") { window.dispatchEvent(new Event(BOT_EVENT)); return; }
         schedule();
       });
     }
