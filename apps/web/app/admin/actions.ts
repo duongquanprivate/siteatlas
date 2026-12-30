@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createSessionClient, isAdmin } from "../../lib/supabase-server";
+import { safeNext } from "../../lib/next-path";
 
 export type LoginState = { error?: string; email?: string };
 
@@ -16,7 +17,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
     await supabase.auth.signOut();
     return { error: "Tài khoản này không có quyền admin.", email };
   }
-  redirect("/admin");
+  redirect(safeNext(form.get("next")));
 }
 
 export async function logout() {

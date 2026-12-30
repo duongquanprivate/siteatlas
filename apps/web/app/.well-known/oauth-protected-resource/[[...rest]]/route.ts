@@ -1,0 +1,17 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { publicOrigin } from "../../../../lib/origin";
+import { CORS, mcpResource } from "../../../../lib/oauth";
+
+// RFC 9728: MCP server cho biết máy chủ xác thực nào cấp token
+export function GET(req: NextRequest) {
+  const origin = publicOrigin(req);
+  return NextResponse.json({
+    resource: mcpResource(origin),
+    authorization_servers: [origin],
+    scopes_supported: ["mcp"],
+    bearer_methods_supported: ["header"],
+    resource_name: "Siteatlas",
+    resource_documentation: `${origin}/admin/mcp`,
+  }, { headers: CORS });
+}
+export const OPTIONS = () => new NextResponse(null, { status: 204, headers: CORS });

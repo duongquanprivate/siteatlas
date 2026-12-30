@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./lib/env";
+import { safeNext } from "./lib/next-path";
 
 // Làm mới phiên và chặn /admin nếu chưa đăng nhập bằng tài khoản admin.
 export async function middleware(req: NextRequest) {
@@ -23,7 +24,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL("/admin/login", req.url));
   }
   if (path === "/admin/login" && admin) {
-    return NextResponse.redirect(new URL("/admin", req.url));
+    return NextResponse.redirect(new URL(safeNext(req.nextUrl.searchParams.get("next")), req.url));
   }
   return res;
 }
