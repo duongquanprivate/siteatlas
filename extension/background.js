@@ -65,14 +65,33 @@ async function recapture(tabId, pageId) {
     await detach(tabId);
   }
 }
+// ---- Thêm URL thủ công từ admin: #siteatlas-capture (một trang) hoặc #siteatlas-crawl=<số trang> ----
+async function prepareTab(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId }, func: () => history.replaceState(null, "", location.pathname + location.search),
+  }).catch(() => {});
+}
+async function addByUrl(tabId, crawlMax) {
+  await prepareTab(tabId);
+  if (crawlMax) {
+    if (crawl) throw new Error("Đang có một lượt crawl chạy.");
+    await runCrawl(tabId, Math.min(100, Math.max(1, crawlMax)));
+    return;
+  }
+  await dismissCookies(tabId);
+  await sleep(3000);
+  await capturePage(tabId);
+}
+const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+))$/;
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-  const m = info.status === "complete" && tab.url?.match(RECAPTURE);
+  const m = info.status === "complete" && tab.url?.match(AUTO);
   if (!m || recapturing.has(tabId)) return;
   recapturing.add(tabId);
-  recapture(tabId, Number(m[1]))
+  const job = m[1] ? recapture(tabId, Number(m[2])) : addByUrl(tabId, m[4] ? Number(m[5]) : 0);
+  job
     .then(() => chrome.tabs.remove(tabId).catch(() => {}))
     .catch(async (e) => {
-      await log(`Chụp lại lỗi: ${e.message}`, false);
+      await log(`${m[1] ? "Chụp lại" : "Thêm URL"} lỗi: ${e.message}`, false);
       chrome.action.setBadgeText({ text: "!" });
       chrome.action.setBadgeBackgroundColor({ color: "#d92d3a" });
     })

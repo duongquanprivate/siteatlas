@@ -5,6 +5,7 @@ import { deletePage, reviewPage, setPageType, type Pool, type ReviewResult } fro
 import { PAGE_TYPES, PAGE_TYPE_LABEL } from "../lib/page-types";
 import { imageUrl } from "../lib/supabase";
 import Icon from "./admin/Icon";
+import DownloadMenu from "./admin/DownloadMenu";
 import type { PageItem } from "./PageGrid";
 
 const POOL_LABEL: Record<Pool, string> = { unqualified: "Chờ duyệt", qualified: "Đã duyệt", rejected: "Đã loại" };
@@ -116,6 +117,7 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
         <div className="adm-card-title">
           {showSite && p.site ? <Link href={`/admin/sites/${p.site.id}`}>{p.site.title}</Link> : <b>{p.title || path}</b>}
           <a href={p.url} target="_blank" rel="noreferrer" className="path" title={p.url}>{path}</a>
+          <DownloadMenu url={p.url} desktopPath={desk} mobilePath={mob} />
           {!state && (
             <a href={recaptureUrl(p)} target="_blank" rel="noreferrer" className="adm-recap"
               title="Mở trang trong tab mới, extension tự chụp lại và cập nhật ảnh" aria-label="Chụp lại trang">

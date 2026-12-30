@@ -6,6 +6,7 @@ import { deletePage, reviewPage, type Pool } from "../../app/admin/review-action
 import { PAGE_TYPES, PAGE_TYPE_LABEL, suggestPageType } from "../../lib/page-types";
 import { imageUrl } from "../../lib/supabase";
 import Icon from "./Icon";
+import DownloadMenu from "./DownloadMenu";
 
 export interface DeckItem {
   id: number;
@@ -229,6 +230,7 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
                 </button>
               </div>
               <a href={item.url} target="_blank" rel="noreferrer" className="rv-path">{pathOf(item.url)}<Icon name="external" size={14} /></a>
+              <DownloadMenu variant="deck" url={item.url} desktopPath={item.screenshot_path} mobilePath={item.mobile_path} />
               {!isState && (
                 <a href={`${item.url.split("#")[0]}#siteatlas-recapture=${item.id}`} target="_blank" rel="noreferrer" className="rv-recap">
                   <Icon name="refresh" size={16} />Chụp lại trang này

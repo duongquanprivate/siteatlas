@@ -5,6 +5,7 @@ import PageHeader from "../../../../components/admin/PageHeader";
 import Tabs from "../../../../components/admin/Tabs";
 import Pager from "../../../../components/admin/Pager";
 import Status from "../../../../components/admin/Status";
+import AddUrlForm from "../../../../components/admin/AddUrlForm";
 import Icon from "../../../../components/admin/Icon";
 
 export const metadata = { title: "Website · Siteatlas Admin" };
@@ -34,6 +35,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
+      <AddUrlForm />
       <Tabs items={counts.filter(([s, n]) => !s || n > 0 || s === status).map(([s, n]) => ({
         href: s ? `?status=${s}` : "?", label: s ? STATUS_LABEL[s] : "Tất cả", count: n, on: s === status,
       }))} />

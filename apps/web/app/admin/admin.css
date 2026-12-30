@@ -401,3 +401,29 @@ a.adm-stat:hover { background: #fcfcfd; }
 .adm-prompt { padding: 10px 18px; }
 .adm-prompt .adm-copy { display: flex; width: 100%; }
 .adm-prompt .adm-copy code { flex: 1; white-space: normal; font-family: inherit; font-size: 13px; }
+
+/* nút tải ảnh: chọn desktop / mobile / cả hai */
+.dl { position: relative; display: inline-block; }
+.dl-btn { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font: inherit; }
+.dl-btn:disabled { opacity: .5; }
+.dl-menu { position: absolute; z-index: 20; left: 0; top: calc(100% + 4px); min-width: 140px; display: flex; flex-direction: column; padding: 4px;
+  border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.dl-menu button { text-align: left; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.dl-card { margin-top: 4px; }
+.dl-card .dl-btn { padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
+.dl-card .dl-btn:hover { color: var(--fg); }
+.dl-card .dl-menu { background: #fff; border: 1px solid var(--line); }
+.dl-card .dl-menu button { color: var(--fg); }
+.dl-card .dl-menu button:hover { background: var(--hover); }
+.dl-deck { margin-top: 8px; }
+.dl-deck .dl-btn { height: 40px; padding: 0 14px; border: 1px solid #2c3140; border-radius: 12px; background: transparent; color: #cfd6e4; font-size: 13px; font-weight: 700; }
+.dl-deck .dl-btn:active { background: #1d2230; }
+.dl-deck .dl-menu { background: #1d2230; border: 1px solid #2c3140; }
+.dl-deck .dl-menu button { color: #e8ecf5; min-height: 44px; }
+.dl-deck .dl-menu button:active { background: #2a3040; }
+
+/* thêm URL thủ công */
+.adm-addurl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
+.adm-addurl input { flex: 1 1 280px; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
+.adm-addurl select { height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font: inherit; font-size: 13px; }
+.adm-addurl .adm-card-msg { flex: 1 1 100%; }
