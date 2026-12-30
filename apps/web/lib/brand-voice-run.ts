@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { primeAi } from "./ai";
 import { analyzeBrandVoice, type BrandVoice } from "./brand-voice";
 
 export interface PageCopy {
@@ -33,6 +34,7 @@ export async function loadSiteCopy(db: SupabaseClient, siteId: number) {
 
 /** AI đọc chữ của website, đúc kết giọng văn và lưu vào sites.voice. */
 export async function runBrandVoice(db: SupabaseClient, siteId: number): Promise<BrandVoice> {
+  await primeAi(db);
   const { data: site, error: sErr } = await db.from("sites").select("*").eq("id", siteId).maybeSingle();
   if (sErr) throw new Error(sErr.message);
   if (!site) throw new Error("Không tìm thấy website");

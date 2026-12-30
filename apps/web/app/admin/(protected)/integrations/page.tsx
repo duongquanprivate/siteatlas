@@ -11,7 +11,7 @@ export const metadata = { title: "Kết nối · Siteatlas Admin" };
 
 const UPCOMING = [
   { name: "Chrome extension", desc: "Chụp và crawl ngay trên trình duyệt. Tải và xem hướng dẫn cài ở mục Chrome extension.", mark: "Ex", tone: "neutral" },
-  { name: "Gemini", desc: "AI của simulator và tagger. Cấu hình bằng GEMINI_API_KEY trên máy chạy bot.", mark: "G", tone: "blue" },
+  { name: "AI (Gemini, OpenAI, DeepSeek)", desc: "Chọn model và nhập API key ở Cài đặt AI. Simulator trên máy bot vẫn dùng GEMINI_API_KEY trong .env.", mark: "AI", tone: "blue" },
 ];
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {

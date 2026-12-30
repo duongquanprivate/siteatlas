@@ -1,5 +1,5 @@
 import "server-only";
-import { GEMINI_MODEL as MODEL, gemini, withRetry } from "./gemini";
+import { generateJson } from "./ai";
 /** Kết quả AI phân tích một website. */
 export interface SiteAnalysis {
   summary: string;          // website này là gì, nội dung chính
@@ -36,18 +36,16 @@ const list = (v: unknown, max: number) =>
   (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim().slice(0, 40)).slice(0, max);
 /** images: ảnh JPEG base64 của vài trang (trang chủ trước). context: văn bản gợi ý (tên, URL, tag, tiêu đề trang…). */
 export async function analyzeSiteImages(images: string[], context: string): Promise<SiteAnalysis> {
-  const res = await withRetry(() => gemini().models.generateContent({
-    model: MODEL,
-    contents: [{
-      role: "user",
-      parts: [
-        ...images.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } })),
-        { text: `${context}\n\nPhân tích website này.` },
-      ],
-    }],
-    config: { systemInstruction: SYSTEM, responseMimeType: "application/json", responseJsonSchema: SCHEMA, temperature: 0.2 },
-  }));
-  const d = JSON.parse(res.text ?? "null") as Partial<SiteAnalysis> | null;
+  const res = await generateJson({
+    system: SYSTEM,
+    parts: [
+      ...images.map((data) => ({ image: { mimeType: "image/jpeg", data } })),
+      { text: `${context}\n\nPhân tích website này.` },
+    ],
+    schema: SCHEMA,
+    temperature: 0.2,
+  });
+  const d = JSON.parse(res.text) as Partial<SiteAnalysis> | null;
   if (!d || typeof d.summary !== "string" || typeof d.industry !== "string") throw new Error("AI không trả về kết quả hợp lệ");
   return {
     summary: d.summary.trim().slice(0, 600),
@@ -57,7 +55,7 @@ export async function analyzeSiteImages(images: string[], context: string): Prom
     style: String(d.style ?? "").trim().slice(0, 600),
     style_tags: list(d.style_tags, 6),
     pages_used: images.length,
-    model: MODEL,
+    model: `${res.provider}/${res.model}`,
     at: new Date().toISOString(),
   };
 }

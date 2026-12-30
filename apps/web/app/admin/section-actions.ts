@@ -1,5 +1,6 @@
 "use server";
 import { createSessionClient, isAdmin } from "../../lib/supabase-server";
+import { primeAi } from "../../lib/ai";
 import { analyzeSectionImage, isSectionKind, type SectionAnalysis, type SectionKind } from "../../lib/section-analysis";
 import { imageUrl } from "../../lib/supabase";
 
@@ -14,6 +15,7 @@ export async function analyzeSection(pageId: number, device: Device, index: numb
     const { data: { user } } = await db.auth.getUser();
     if (!isAdmin(user)) throw new Error("Phiên đăng nhập hết hạn hoặc không có quyền admin. Đăng nhập lại.");
 
+    await primeAi(db);
     const read = async () => {
       const { data, error } = await db.from("pages").select("sections").eq("id", pageId).single();
       if (error) throw new Error(error.message);

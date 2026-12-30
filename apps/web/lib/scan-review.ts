@@ -1,7 +1,8 @@
 import "server-only";
 import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GEMINI_MODEL, gemini, pool, withRetry } from "./gemini";
+import { pool } from "./gemini";
+import { generateJson, primeAi } from "./ai";
 import { analyzeSectionImage } from "./section-analysis";
 import { PAGE_TYPES, isPageType, suggestPageType } from "./page-types";
 import { applyReview } from "./review-core";
@@ -47,15 +48,16 @@ const QUALITY_SCHEMA = {
 };
 /** Hỏi AI về chất lượng một lô ảnh section (mỗi ảnh là JPEG thu nhỏ). */
 export async function askQuality(batch: { index: number; tag?: string; heading?: string; jpeg: Buffer }[]) {
-  const res = await withRetry(() => gemini().models.generateContent({
-    model: GEMINI_MODEL,
-    contents: [{ role: "user", parts: batch.flatMap((b) => [
+  const res = await generateJson({
+    system: QUALITY_SYSTEM,
+    parts: batch.flatMap((b) => [
       { text: `Section index=${b.index} (${b.tag ?? "?"}${b.heading ? `, heading "${b.heading}"` : ""}):` },
-      { inlineData: { mimeType: "image/jpeg", data: b.jpeg.toString("base64") } },
-    ]) }],
-    config: { systemInstruction: QUALITY_SYSTEM, responseMimeType: "application/json", responseJsonSchema: QUALITY_SCHEMA, temperature: 0 },
-  }));
-  return (JSON.parse(res.text ?? "null") as { results?: { index: number; status: Quality["status"]; reason: string }[] } | null)?.results ?? [];
+      { image: { mimeType: "image/jpeg", data: b.jpeg.toString("base64") } },
+    ]),
+    schema: QUALITY_SCHEMA,
+    temperature: 0,
+  });
+  return (JSON.parse(res.text) as { results?: { index: number; status: Quality["status"]; reason: string }[] } | null)?.results ?? [];
 }
 type SectionRow = { i: number; path: string; tag?: string; heading?: string; analysis?: unknown; quality?: Quality };
 type Sections = Record<Device, SectionRow[] | undefined>;
@@ -73,6 +75,7 @@ async function patchSections(db: SupabaseClient, pageId: number, apply: (s: Sect
 }
 /** Bước 1: AI xem ảnh từng section (desktop + mobile), chỉ ra section nào trống hoặc lỗi. Ghi kết quả vào sections[..].quality. */
 export async function reviewSections(db: SupabaseClient, pageId: number) {
+  await primeAi(db);
   const { sections } = await loadSections(db, pageId);
   const verdicts: Verdict[] = [];
   for (const device of ["desktop", "mobile"] as Device[]) {
@@ -116,23 +119,22 @@ const TYPE_SCHEMA = { type: "object", properties: { page_type: { type: "string",
 async function classifyPage(buf: Buffer, url: string, title: string | null) {
   const hint = suggestPageType(url);
   const jpeg = await sharp(buf).resize({ width: 700 }).jpeg({ quality: 70 }).toBuffer();
-  const res = await withRetry(() => gemini().models.generateContent({
-    model: GEMINI_MODEL,
-    contents: [{ role: "user", parts: [
-      { inlineData: { mimeType: "image/jpeg", data: jpeg.toString("base64") } },
+  const res = await generateJson({
+    system: `Phân loại một trang web vào đúng một loại: ${PAGE_TYPES.map(([v, l]) => `${v} (${l})`).join(", ")}. Trang chủ là "home". Không chắc thì chọn "other".`,
+    parts: [
+      { image: { mimeType: "image/jpeg", data: jpeg.toString("base64") } },
       { text: `URL: ${url}\nTiêu đề: ${title ?? ""}\nGợi ý từ URL: ${hint ?? "không có"}\nChọn loại của trang web này.` },
-    ] }],
-    config: {
-      systemInstruction: `Phân loại một trang web vào đúng một loại: ${PAGE_TYPES.map(([v, l]) => `${v} (${l})`).join(", ")}. Trang chủ là "home". Không chắc thì chọn "other".`,
-      responseMimeType: "application/json", responseJsonSchema: TYPE_SCHEMA, temperature: 0,
-    },
-  }));
-  const t = (JSON.parse(res.text ?? "null") as { page_type?: string } | null)?.page_type;
+    ],
+    schema: TYPE_SCHEMA,
+    temperature: 0,
+  });
+  const t = (JSON.parse(res.text) as { page_type?: string } | null)?.page_type;
   return t && isPageType(t) ? t : hint ?? "other";
 }
 const MIN_OK_RATIO = 0.7;
 /** Bước 2 (sau khi ảnh đã đạt): AI phân tích từng section, chọn loại trang, tự duyệt nếu đủ tốt. */
 export async function finalizePage(db: SupabaseClient, pageId: number) {
+  await primeAi(db);
   const { page, sections } = await loadSections(db, pageId);
   const jobs = (["desktop", "mobile"] as Device[]).flatMap((device) =>
     (sections[device] ?? []).filter((s) => s.quality?.status !== "blank" && s.quality?.status !== "broken").map((s) => ({ device, s })));

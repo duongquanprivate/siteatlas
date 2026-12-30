@@ -1,5 +1,5 @@
 import "server-only";
-import { GEMINI_MODEL as MODEL, gemini, withRetry } from "./gemini";
+import { generateJson } from "./ai";
 
 /** Hồ sơ giọng văn của một website, AI tổng hợp từ chữ thật trên nhiều trang. */
 export interface BrandVoice {
@@ -58,12 +58,13 @@ const text = (v: unknown, len: number) => String(v ?? "").trim().slice(0, len);
 
 /** corpus: toàn bộ chữ thật đưa cho AI. Câu trích AI trả về không có trong corpus sẽ bị loại. */
 export async function analyzeBrandVoice(corpus: string, context: string, pagesUsed: number): Promise<BrandVoice> {
-  const res = await withRetry(() => gemini().models.generateContent({
-    model: MODEL,
-    contents: [{ role: "user", parts: [{ text: `${context}\n\n===== CHỮ THẬT TRÊN WEBSITE =====\n${corpus}\n\nĐúc kết giọng văn.` }] }],
-    config: { systemInstruction: SYSTEM, responseMimeType: "application/json", responseJsonSchema: SCHEMA, temperature: 0.2 },
-  }));
-  const d = JSON.parse(res.text ?? "null") as Partial<BrandVoice> | null;
+  const res = await generateJson({
+    system: SYSTEM,
+    parts: [{ text: `${context}\n\n===== CHỮ THẬT TRÊN WEBSITE =====\n${corpus}\n\nĐúc kết giọng văn.` }],
+    schema: SCHEMA,
+    temperature: 0.2,
+  });
+  const d = JSON.parse(res.text) as Partial<BrandVoice> | null;
   if (!d || typeof d.summary !== "string" || !Array.isArray(d.tone)) throw new Error("AI không trả về kết quả hợp lệ");
   const haystack = norm(corpus);
   const real = (s: string) => norm(s).length >= 3 && haystack.includes(norm(s));
@@ -93,7 +94,7 @@ export async function analyzeBrandVoice(corpus: string, context: string, pagesUs
     dont: strs(d.dont, 8, 200),
     sample_phrases: strs(d.sample_phrases, 14, 300).filter(real),
     pages_used: pagesUsed,
-    model: MODEL,
+    model: `${res.provider}/${res.model}`,
     at: new Date().toISOString(),
   };
 }

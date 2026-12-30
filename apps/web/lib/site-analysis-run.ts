@@ -1,10 +1,12 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { primeAi } from "./ai";
 import { analyzeSiteImages, type SiteAnalysis } from "./site-analysis";
 import { sliceImage } from "./mcp/images";
 const MAX_PAGES = 3;
 /** AI phân tích một website từ ảnh vài trang và dữ liệu sẵn có, lưu vào sites.ai_analysis. `db` phải là client của admin. */
 export async function runSiteAnalysis(db: SupabaseClient, siteId: number): Promise<SiteAnalysis> {
+  await primeAi(db);
   const { data: site, error: sErr } = await db.from("sites").select("*").eq("id", siteId).maybeSingle();
   if (sErr) throw new Error(sErr.message);
   if (!site) throw new Error("Không tìm thấy website");

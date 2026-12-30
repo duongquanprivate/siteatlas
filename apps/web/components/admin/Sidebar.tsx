@@ -11,6 +11,7 @@ const GROUPS = [
     { href: "/admin/pool", label: "Duyệt ảnh", icon: "images", badgeKey: "pending" },
   ] },
   { label: "Cài đặt", items: [
+    { href: "/admin/ai", label: "Cài đặt AI", icon: "sparkle" },
     { href: "/admin/mcp", label: "MCP cho AI", icon: "sparkle" },
     { href: "/admin/bots", label: "Trình duyệt", icon: "monitor" },
     { href: "/admin/integrations", label: "Kết nối", icon: "plug" },

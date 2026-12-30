@@ -1,5 +1,5 @@
 import "server-only";
-import { GoogleGenAI } from "@google/genai";
+import { generateJson } from "./ai";
 
 /** Kết quả AI phân loại một ảnh section. */
 import { SECTION_KINDS, isSectionKind, type SectionKind } from "./section-analysis-kinds";
@@ -18,7 +18,6 @@ export interface SectionAnalysis {
   at?: string;
 }
 
-const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const SYSTEM = `Bạn là UI designer phân loại ảnh MỘT section của một trang web. Trả về JSON theo schema.
 - kind: loại section, chọn đúng MỘT giá trị trong enum (hero = khối đầu trang giới thiệu chính; logos = hàng logo khách hàng/đối tác; features/benefits = tính năng/lợi ích; how-it-works = các bước; gallery/work = lưới ảnh/dự án; text = khối chữ dài; other nếu không khớp).
 - content: 1 câu tiếng Việt ngắn nói section này là gì (vd. "Hero giới thiệu sản phẩm kèm CTA", "Lưới 3 thẻ tính năng", "Footer").
@@ -41,36 +40,17 @@ const SCHEMA = {
   required: ["kind", "content", "has_image", "has_text", "has_heading", "columns", "asymmetric"],
 };
 
-let ai: GoogleGenAI | undefined;
-const client = () => {
-  if (!process.env.GEMINI_API_KEY) throw new Error("Thiếu biến môi trường GEMINI_API_KEY");
-  return (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
-};
-
-/** Thử lại khi Gemini quá tải (503) hoặc chạm giới hạn (429). */
-async function withRetry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
-  for (let i = 1; ; i++) {
-    try { return await fn(); }
-    catch (e) {
-      if (i >= tries || !/"code":\s*(503|429)|UNAVAILABLE|RESOURCE_EXHAUSTED/.test((e as Error).message)) throw e;
-      await new Promise((r) => setTimeout(r, 2000 * 2 ** (i - 1)));
-    }
-  }
-}
-
 export async function analyzeSectionImage(image: Buffer, mimeType: string, hint: { tag?: string; heading?: string }): Promise<SectionAnalysis> {
-  const res = await withRetry(() => client().models.generateContent({
-    model: MODEL,
-    contents: [{
-      role: "user",
-      parts: [
-        { inlineData: { mimeType, data: image.toString("base64") } },
-        { text: `Gợi ý từ HTML: tag=${hint.tag ?? "?"}, heading="${hint.heading ?? ""}". Phân loại ảnh section này.` },
-      ],
-    }],
-    config: { systemInstruction: SYSTEM, responseMimeType: "application/json", responseJsonSchema: SCHEMA, temperature: 0.1 },
-  }));
-  const d = JSON.parse(res.text ?? "null") as Partial<SectionAnalysis> | null;
+  const res = await generateJson({
+    system: SYSTEM,
+    parts: [
+      { image: { mimeType, data: image.toString("base64") } },
+      { text: `Gợi ý từ HTML: tag=${hint.tag ?? "?"}, heading="${hint.heading ?? ""}". Phân loại ảnh section này.` },
+    ],
+    schema: SCHEMA,
+    temperature: 0.1,
+  });
+  const d = JSON.parse(res.text) as Partial<SectionAnalysis> | null;
   if (!d || typeof d.content !== "string") throw new Error("AI không trả về kết quả hợp lệ");
   return {
     kind: isSectionKind(d.kind) ? d.kind : "other",
@@ -80,7 +60,7 @@ export async function analyzeSectionImage(image: Buffer, mimeType: string, hint:
     has_heading: !!d.has_heading,
     columns: Math.min(6, Math.max(1, Math.round(Number(d.columns) || 1))),
     asymmetric: !!d.asymmetric,
-    model: MODEL,
+    model: `${res.provider}/${res.model}`,
     at: new Date().toISOString(),
   };
 }
