@@ -3,6 +3,8 @@ import CopyText from "../../../../components/admin/CopyText";
 import { createSessionClient } from "../../../../lib/supabase-server";
 import { TOOLS } from "../../../../lib/mcp/tools";
 import { PAGE_TYPE_LABEL } from "../../../../lib/page-types";
+import { fmtDate } from "../../../../lib/format";
+import { revokeConnection } from "../../mcp-actions";
 
 export const metadata = { title: "MCP · Siteatlas Admin" };
 
@@ -24,10 +26,12 @@ const PROMPTS = [
 
 export default async function McpPage() {
   const db = await createSessionClient();
-  const [{ data: counts }, { count: approved }, { count: untyped }] = await Promise.all([
+  const [{ data: counts }, { count: approved }, { count: untyped }, { data: conns }] = await Promise.all([
     db.rpc("filter_counts"),
     db.from("pages").select("*", { count: "exact", head: true }).eq("pool", "qualified"),
     db.from("pages").select("*", { count: "exact", head: true }).eq("pool", "qualified").is("page_type", null),
+    db.from("oauth_tokens").select("id, user_email, created_at, last_used_at, refresh_expires_at, oauth_clients(client_name)")
+      .is("revoked_at", null).gt("refresh_expires_at", new Date().toISOString()).order("last_used_at", { ascending: false, nullsFirst: false }),
   ]);
   const groups = new Map<string, { name: string; n: number }[]>();
   for (const r of (counts ?? []) as { category: string; name: string; n: number }[]) {
@@ -46,14 +50,34 @@ export default async function McpPage() {
           <CopyText text={URL_} />
         </div>
         <p className="muted small">
-          Chỉ đọc, không cần đăng nhập. AI chỉ thấy <b>{approved ?? 0} ảnh đã duyệt</b>, giống trang Khám phá. Ảnh chờ duyệt hoặc đã loại không lộ ra ngoài.
+          Lần đầu kết nối, ứng dụng AI sẽ <b>mở trình duyệt</b> để bạn đăng nhập tài khoản admin và bấm <b>Cho phép</b>.
+          Quyền chỉ đọc: AI thấy <b>{approved ?? 0} ảnh đã duyệt</b>, không sửa được gì.
         </p>
       </section>
       {(untyped ?? 0) > 0 && (
         <p className="adm-alert warn">{untyped} ảnh đã duyệt chưa có loại trang, nên AI chưa lọc được chúng theo loại trang. Gắn loại trong Duyệt ảnh → Đã duyệt.</p>
       )}
 
-      <h2 className="adm-h2">Kết nối</h2>
+      <h2 className="adm-h2">Kết nối đang hoạt động</h2>
+      <section className="adm-panel flush">
+        <table className="adm-table">
+          <thead><tr><th>Ứng dụng</th><th>Tài khoản</th><th>Kết nối lúc</th><th>Dùng gần nhất</th><th></th></tr></thead>
+          <tbody>
+            {(conns ?? []).map((c: any) => (
+              <tr key={c.id}>
+                <td><b>{c.oauth_clients?.client_name ?? "MCP client"}</b></td>
+                <td className="muted">{c.user_email}</td>
+                <td className="muted">{fmtDate(c.created_at)}</td>
+                <td className="muted">{fmtDate(c.last_used_at)}</td>
+                <td className="num"><form action={revokeConnection}><input type="hidden" name="id" value={c.id} /><button className="adm-btn sm">Ngắt</button></form></td>
+              </tr>
+            ))}
+            {!conns?.length && <tr><td colSpan={5} className="adm-empty">Chưa có ứng dụng nào kết nối.</td></tr>}
+          </tbody>
+        </table>
+      </section>
+
+      <h2 className="adm-h2">Cách kết nối</h2>
       <div className="adm-clients">
         {CLIENTS.map((c) => (
           <section key={c.name} className="adm-panel">

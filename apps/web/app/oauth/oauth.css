@@ -19,4 +19,4 @@
 .oa-done { align-items: center; text-align: center; padding: 40px 30px; }
 .oa-check { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); font-size: 30px; font-weight: 700; animation: oa-pop .35s ease-out; }
 .oa-check.no { background: var(--hover); color: var(--muted); }
-@keyframes oa-pop { from { transform: scale(.6); opacity: 0; } }
+@keyframes oa-pop { from { transform: scale(.7); } }
