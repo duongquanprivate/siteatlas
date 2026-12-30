@@ -38,3 +38,14 @@ export const siteinspire: Source = {
     }
   },
 };
+
+const CONTEXT_TO_CATEGORY: Record<string, string> = { style: "style", type: "site_type", subject: "subject" };
+
+/** Tag Siteinspire của một website (phong cách, loại site, lĩnh vực) qua get_website. */
+export async function fetchSiteinspireTags(sourceUrl: string): Promise<{ category: string; name: string }[]> {
+  const res = await callTool("get_website", { url: sourceUrl });
+  const data = (res?.structuredContent ?? JSON.parse(res?.content?.[0]?.text ?? "{}")) as { categories?: { context: string; name: string }[] };
+  return (data.categories ?? [])
+    .filter((c) => CONTEXT_TO_CATEGORY[c.context])
+    .map((c) => ({ category: CONTEXT_TO_CATEGORY[c.context], name: c.name }));
+}

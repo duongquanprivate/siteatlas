@@ -53,8 +53,12 @@ export async function nextStateUrl(site, url) {
 }
 
 /** Lưu một trang (desktop + mobile tuỳ chọn). Trang đã có thì giữ pool hiện tại, chỉ thay ảnh. */
-export async function savePage(site, { url, title, desktop, mobile }) {
-  const existing = await rest(`pages?select=id,pool&site_id=eq.${site.id}&url=eq.${encodeURIComponent(url)}`);
+export async function savePage(site, { url, title, desktop, mobile, pageId }) {
+  // pageId: chụp lại đúng bản ghi này (kể cả khi trang đã chuyển hướng sang URL khác).
+  const existing = await rest(pageId
+    ? `pages?select=id,pool&id=eq.${Number(pageId)}&site_id=eq.${site.id}`
+    : `pages?select=id,pool&site_id=eq.${site.id}&url=eq.${encodeURIComponent(url)}`);
+  if (pageId && !existing.length) throw new Error("Trang cần chụp lại không còn trong Siteatlas.");
   let row = existing[0];
   if (!row) {
     [row] = await rest("pages", {
@@ -68,7 +72,7 @@ export async function savePage(site, { url, title, desktop, mobile }) {
   await rest(`pages?id=eq.${row.id}`, {
     method: "PATCH",
     body: {
-      title,
+      ...(title ? { title } : {}),
       screenshot_path: `${base}-desktop.jpg`, width: desktop.width, height: desktop.height,
       mobile_path: mobile ? `${base}-mobile.jpg` : null, mobile_height: mobile?.height ?? null,
       captured_at: new Date().toISOString(),

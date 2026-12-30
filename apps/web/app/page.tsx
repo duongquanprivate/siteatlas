@@ -120,12 +120,13 @@ export default async function Home() {
           </p>
         </div>
         <pre className="lp-code" aria-label="Ví dụ gọi MCP">
-          <span className="c">{"// Trợ lý hỏi Siteatlas"}</span>{"\n"}
+          <span className="c">{"// markdao.site/api/mcp"}</span>{"\n"}
           <span className="f">search_designs</span>{"({\n"}
-          {"  tags: ["}<span className="s">&quot;pricing&quot;</span>{", "}<span className="s">&quot;minimal&quot;</span>{"],\n"}
-          {"  limit: "}<span className="n">6</span>{"\n})\n\n"}
-          <span className="c">{"// → 6 màn hình, desktop + mobile"}</span>{"\n"}
-          {"[{ title: "}<span className="s">&quot;Studio Hagen Hall&quot;</span>{",\n   page_type: "}<span className="s">&quot;pricing&quot;</span>{",\n   imageUrl: "}<span className="s">&quot;…/qualified/…jpg&quot;</span>{" }, …]"}
+          {"  styles: ["}<span className="s">&quot;Minimal&quot;</span>{", "}<span className="s">&quot;Big Type&quot;</span>{"],\n"}
+          {"  subjects: ["}<span className="s">&quot;Architecture&quot;</span>{"],\n"}
+          {"  require_mobile: "}<span className="n">true</span>{"\n})\n\n"}
+          <span className="c">{"// → ảnh desktop + mobile, chia đoạn để AI xem"}</span>{"\n"}
+          <span className="f">get_screenshot</span>{"({ id: "}<span className="n">21</span>{", slice: "}<span className="n">0</span>{" })"}{"\n"}
         </pre>
       </section>
 

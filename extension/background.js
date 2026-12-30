@@ -1,4 +1,4 @@
-import { signIn, signOut, getSession } from "./lib/supabase.js";
+import { rest, signIn, signOut, getSession } from "./lib/supabase.js";
 import { attach, detach, captureFull, captureVisible, dismissCookies, DESKTOP, MOBILE } from "./lib/capture.js";
 import { bareHost, findOrCreateSite, findSite, nextStateUrl, normalizeUrl, savePage } from "./lib/pool.js";
 import { robotsFor } from "./lib/robots.js";
@@ -40,6 +40,44 @@ async function capturePage(tabId) {
   }
 }
 
+// ---- Chụp lại một trang từ admin: tab mở với #siteatlas-recapture=<pageId> ----
+const RECAPTURE = /#siteatlas-recapture=(\d+)$/;
+const recapturing = new Set();
+async function recapture(tabId, pageId) {
+  const rows = await rest(`pages?select=id,url,site_id,sites(id,source,title,url)&id=eq.${pageId}`);
+  const row = rows?.[0];
+  if (!row) throw new Error("Trang cần chụp lại không còn trong Siteatlas.");
+  const site = row.sites;
+  // Bỏ hash để trang chụp đúng như người dùng thấy.
+  await chrome.scripting.executeScript({
+    target: { tabId }, func: () => history.replaceState(null, "", location.pathname + location.search),
+  }).catch(() => {});
+  await dismissCookies(tabId);
+  await sleep(3000);
+  await attach(tabId);
+  try {
+    const t = await chrome.tabs.get(tabId);
+    const desktop = await captureFull(tabId, DESKTOP);
+    const mobile = await captureFull(tabId, MOBILE).catch(() => undefined);
+    await savePage(site, { url: row.url, title: t.title ?? "", desktop, mobile, pageId: row.id });
+    await log(`Đã chụp lại ${new URL(row.url).pathname}${mobile ? "" : " (không có mobile)"}`);
+  } finally {
+    await detach(tabId);
+  }
+}
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  const m = info.status === "complete" && tab.url?.match(RECAPTURE);
+  if (!m || recapturing.has(tabId)) return;
+  recapturing.add(tabId);
+  recapture(tabId, Number(m[1]))
+    .then(() => chrome.tabs.remove(tabId).catch(() => {}))
+    .catch(async (e) => {
+      await log(`Chụp lại lỗi: ${e.message}`, false);
+      chrome.action.setBadgeText({ text: "!" });
+      chrome.action.setBadgeBackgroundColor({ color: "#d92d3a" });
+    })
+    .finally(() => recapturing.delete(tabId));
+});
 // ---- Chụp trạng thái UI đang hiện (menu/modal...) ----
 async function captureState(tabId) {
   const { tab, url } = await pageUrlOf(tabId);

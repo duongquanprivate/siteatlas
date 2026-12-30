@@ -2,7 +2,7 @@
   "files": [],
   "references": [
     {"path":"packages/core"},{"path":"packages/crawler"},
-    {"path":"packages/tagger"},{"path":"packages/mcp-server"},
+    {"path":"packages/tagger"},
     {"path":"packages/simulator"}
   ]
 }

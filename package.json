@@ -12,8 +12,8 @@
     "tag": "tsx --env-file=.env packages/tagger/src/cli.ts",
     "siteinspire:login": "tsx packages/crawler/src/siteinspire/cli.ts login",
     "siteinspire:tools": "tsx packages/crawler/src/siteinspire/cli.ts tools",
+    "siteinspire:tags": "tsx --env-file=.env packages/crawler/src/siteinspire/cli.ts tags",
     "simulator": "tsx --env-file=.env packages/simulator/src/cli.ts",
-    "mcp": "tsx --env-file=.env packages/mcp-server/src/index.ts",
     "start": "node .next/standalone/server.js",
     "web:dev": "npm run dev -w @siteatlas/web",
     "web:build": "npm run build -w @siteatlas/web"

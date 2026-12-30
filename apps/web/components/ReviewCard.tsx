@@ -13,6 +13,8 @@ const DONE_MSG: Record<Pool, string> = { qualified: "Đã duyệt", rejected: "�
 const inPool = (path: string | null | undefined, pool: Pool) =>
   path ? path.replace(/^(unqualified|qualified|rejected)\//, `${pool}/`) : null;
 
+/** URL mở tab mới để extension tự chụp lại và cập nhật đúng trang này. */
+export const recaptureUrl = (p: { id: number; url: string }) => `${p.url.split("#")[0]}#siteatlas-recapture=${p.id}`;
 function pathLabel(url: string) {
   const u = new URL(url);
   return { path: u.pathname === "/" ? "Trang chủ" : u.pathname, state: u.hash.startsWith("#state-") };
@@ -101,11 +103,6 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
                 <Icon name="check" size={15} />{spin("qualified") ? "Đang lưu…" : "Duyệt"}
               </button>
             )}
-            {pool !== "rejected" && (
-              <button type="button" className="q no" disabled={pending} onClick={() => changePool("rejected")} title="Loại">
-                <Icon name="x" size={15} />{spin("rejected") ? "Đang lưu…" : "Loại"}
-              </button>
-            )}
             {pool !== "unqualified" && (
               <button type="button" className="q" disabled={pending} onClick={() => changePool("unqualified")} title="Trả về pool">
                 <Icon name="undo" size={15} />{spin("unqualified") ? "Đang lưu…" : "Trả về"}
@@ -119,6 +116,12 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
         <div className="adm-card-title">
           {showSite && p.site ? <Link href={`/admin/sites/${p.site.id}`}>{p.site.title}</Link> : <b>{p.title || path}</b>}
           <a href={p.url} target="_blank" rel="noreferrer" className="path" title={p.url}>{path}</a>
+          {!state && (
+            <a href={recaptureUrl(p)} target="_blank" rel="noreferrer" className="adm-recap"
+              title="Mở trang trong tab mới, extension tự chụp lại và cập nhật ảnh" aria-label="Chụp lại trang">
+              <Icon name="refresh" size={14} />Chụp lại
+            </a>
+          )}
         </div>
         {review ? (
           <div className="adm-card-type">

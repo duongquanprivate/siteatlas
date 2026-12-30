@@ -4,9 +4,9 @@
 import { chromium } from "playwright";
 import { createAdminClient } from "@siteatlas/core";
 import type { Source } from "./types.js";
-import { siteinspire } from "./sources/siteinspire.js";
+import { siteinspire, fetchSiteinspireTags } from "./sources/siteinspire.js";
 import { crawlWebsite, defaultOptions } from "./site-crawler.js";
-import { must, savePage, setSiteStatus, upsertSite } from "./pool.js";
+import { must, savePage, setSiteStatus, setSiteTags, upsertSite } from "./pool.js";
 
 const sources: Record<string, Source> = { siteinspire };
 
@@ -50,6 +50,10 @@ try {
 
     const siteId = await upsertSite(db, { source: source.name as "siteinspire", ...ref });
     console.log(`\n#${siteId} ${ref.title} — ${ref.url}`);
+    if (source.name === "siteinspire") {
+      try { console.log(`  ${await setSiteTags(db, siteId, await fetchSiteinspireTags(ref.sourceUrl))} tag Siteinspire`); }
+      catch (e) { console.log(`  không lấy được tag: ${(e as Error).message}`); }
+    }
     try {
       const result = await crawlWebsite(browser, ref.url, async (p) => {
         await savePage(db, source.name, siteId, p);

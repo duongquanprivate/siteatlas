@@ -156,7 +156,6 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
       if (e.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
       if (k === "a" || k === "enter") decide("qualified");
-      else if (k === "x" || k === "backspace" || k === "delete") decide("rejected");
       else if (k === "s" || k === "arrowright") skip();
       else if (k === "z") undo();
       else if (k === "1") setView("both");
@@ -230,6 +229,11 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
                 </button>
               </div>
               <a href={item.url} target="_blank" rel="noreferrer" className="rv-path">{pathOf(item.url)}<Icon name="external" size={14} /></a>
+              {!isState && (
+                <a href={`${item.url.split("#")[0]}#siteatlas-recapture=${item.id}`} target="_blank" rel="noreferrer" className="rv-recap">
+                  <Icon name="refresh" size={16} />Chụp lại trang này
+                </a>
+              )}
               <div className="rv-flags">
                 {item.found_by === "simulator" && <span>AI simulator</span>}
                 {item.found_by === "extension" && <span>Extension</span>}
@@ -251,7 +255,6 @@ export default function ReviewDeck({ items: initial, total, siteFilter }: { item
             </div>
 
             <div className="rv-actions">
-              <button type="button" className="rv-act no" onClick={() => decide("rejected")}><Icon name="x" size={26} /><span>Loại</span></button>
               <button type="button" className="rv-act skip" onClick={skip} disabled={queue.length < 2}><Icon name="arrow" size={24} /><span>Bỏ qua</span></button>
               <button type="button" className="rv-act ok" onClick={() => decide("qualified")}><Icon name="check" size={28} /><span>Duyệt</span></button>
             </div>

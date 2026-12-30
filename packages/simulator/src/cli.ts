@@ -9,7 +9,7 @@ import { createAdminClient, SCREENSHOT_BUCKET } from "@siteatlas/core";
 import {
   autoScroll, bareHost, captureMobile, desktopContext, dismissCookieBanner, gotoAndSettle, isCrawlable,
   loadRobots, mobileContext, must, normalizeUrl, savePage, setSiteStatus, shoot, siteinspire, upsertSite,
-  dhash, distance, fromHex, toHex, SAME_THRESHOLD, DESKTOP,
+  dhash, distance, fromHex, toHex, SAME_THRESHOLD, DESKTOP, fetchSiteinspireTags, setSiteTags,
 } from "@siteatlas/crawler";
 import { CURSOR_SCRIPT, HumanMouse, clearMarks, markCandidates, scrollInfo, setCursorVisible } from "./overlay.js";
 import { decide, MODEL, type Decision } from "./brain.js";
@@ -46,6 +46,7 @@ async function pickSite(): Promise<{ id: number; url: string; source: string }> 
         .eq("external_id", ref.externalId).maybeSingle()) as { crawl_status: string } | null;
       if (ex && ["done", "blocked"].includes(ex.crawl_status)) continue;
       const id = await upsertSite(db, { source: "siteinspire", ...ref });
+      await fetchSiteinspireTags(ref.sourceUrl).then((t) => setSiteTags(db, id, t)).catch(() => {});
       return { id, url: ref.url, source: "siteinspire" };
     }
     throw new Error("Không còn website nào chưa xử lý");

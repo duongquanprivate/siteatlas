@@ -75,3 +75,25 @@ export async function savePage(
   }).eq("id", id));
   return id;
 }
+
+/** Ghi tag cấp website (thay toàn bộ tag cũ thuộc các nhóm này). Cần service role. */
+export async function setSiteTags(db: SupabaseClient, siteId: number, tags: { category: string; name: string }[]) {
+  const cats = [...new Set(tags.map((t) => t.category))];
+  if (tags.length) {
+    must(await db.from("tags").upsert(tags, { onConflict: "category,name", ignoreDuplicates: true }));
+  }
+  const rows = tags.length
+    ? (must(await db.from("tags").select("id, category, name").in("category", cats).in("name", tags.map((t) => t.name))) as
+        { id: number; category: string; name: string }[])
+        .filter((r) => tags.some((t) => t.category === r.category && t.name === r.name))
+    : [];
+  // Xoá tag cũ cùng nhóm rồi gắn lại
+  const old = must(await db.from("site_tags").select("tag_id, tags!inner(category)").eq("site_id", siteId)) as unknown as
+    { tag_id: number; tags: { category: string } }[];
+  const stale = old.filter((o) => ["style", "site_type", "subject"].includes(o.tags.category) && !rows.some((r) => r.id === o.tag_id));
+  if (stale.length) must(await db.from("site_tags").delete().eq("site_id", siteId).in("tag_id", stale.map((s) => s.tag_id)));
+  if (rows.length) {
+    must(await db.from("site_tags").upsert(rows.map((r) => ({ site_id: siteId, tag_id: r.id })), { onConflict: "site_id,tag_id", ignoreDuplicates: true }));
+  }
+  return rows.length;
+}

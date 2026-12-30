@@ -1,0 +1,243 @@
+import "server-only";
+import { getSupabase, imageUrl } from "../supabase";
+import { PAGE_TYPES, PAGE_TYPE_LABEL } from "../page-types";
+import { sliceCount, sliceImage, type Device } from "./images";
+
+const SITE = process.env.SITE_URL ?? "https://markdao.site";
+
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+export type ToolResult = { content: Content[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+
+export class ToolError extends Error {}
+
+// ---- tiện ích đọc tham số ----
+const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()).slice(0, 20) : undefined);
+const int = (v: unknown, def: number, min: number, max: number) => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : def;
+};
+const pathOf = (url: string) => {
+  const u = new URL(url);
+  return u.pathname + (u.hash.startsWith("#state-") ? u.hash : "");
+};
+const json = (data: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
+
+interface Row {
+  id: number; url: string; title: string | null; page_type: string | null;
+  site_id: number; site_title: string; site_url: string; source: string;
+  screenshot_path: string; width: number | null; height: number | null; mobile_path: string | null; mobile_height: number | null;
+  tags: { category: string; name: string }[]; total?: number;
+}
+
+function design(r: Row) {
+  const isState = new URL(r.url).hash.startsWith("#state-");
+  return {
+    id: r.id,
+    site: { id: r.site_id, title: r.site_title, url: r.site_url, source: r.source },
+    page: { url: r.url, path: pathOf(r.url), title: r.title, type: r.page_type, type_label: r.page_type ? PAGE_TYPE_LABEL[r.page_type] : null, is_ui_state: isState },
+    tags: r.tags,
+    images: {
+      desktop: { url: imageUrl(r.screenshot_path), width: r.width ?? 1440, height: r.height, slices: sliceCount(r.height) },
+      ...(r.mobile_path ? { mobile: { url: imageUrl(r.mobile_path), width: 390, height: r.mobile_height, slices: sliceCount(r.mobile_height) } } : {}),
+    },
+    library_url: `${SITE}/admin/sites/${r.site_id}`,
+  };
+}
+
+async function fetchRow(id: number): Promise<Row> {
+  const { data, error } = await getSupabase().rpc("search_pages", { lim: 30 }).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new ToolError(`Không tìm thấy thiết kế #${id} (chỉ ảnh đã duyệt mới truy cập được).`);
+  return data as Row;
+}
+
+// ---- định nghĩa tool ----
+export const TOOLS = [
+  {
+    name: "list_filters",
+    title: "Liệt kê bộ lọc",
+    description:
+      "List every filter value available in the Siteatlas library with how many approved screens match it: page types (home, pricing, about…), visual styles (Minimal, Big Type…), site types (Portfolio…) and subjects (Architecture…). Call this first to learn valid values for search_designs.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "search_designs",
+    title: "Tìm thiết kế",
+    description:
+      "Search approved website screenshots in the Siteatlas library. Filters combine with AND across groups and OR inside a group. Returns screens with site, page path, page type, tags and image URLs (desktop 1440px full-page, mobile 390px). Use get_design to see a screen, get_screenshot to page through a long screenshot, get_site for every screen of one website.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Free text matched against site name, page title, URL and tags, e.g. 'architecture studio' or 'newsletter'." },
+        page_types: { type: "array", items: { type: "string", enum: PAGE_TYPES.map(([v]) => v) }, description: "Page types, e.g. ['pricing'] or ['about','team']." },
+        styles: { type: "array", items: { type: "string" }, description: "Visual styles from list_filters, e.g. ['Minimal','Big Type']." },
+        site_types: { type: "array", items: { type: "string" }, description: "Site types from list_filters, e.g. ['Portfolio']." },
+        subjects: { type: "array", items: { type: "string" }, description: "Subjects / industries from list_filters, e.g. ['Architecture']." },
+        tags: { type: "array", items: { type: "string" }, description: "Any tag names that must all be present (any category)." },
+        require_mobile: { type: "boolean", description: "Only screens that also have a mobile screenshot.", default: false },
+        limit: { type: "integer", minimum: 1, maximum: 30, default: 12 },
+        offset: { type: "integer", minimum: 0, default: 0, description: "For pagination." },
+        include_previews: { type: "boolean", default: false, description: "Attach small top-of-page preview images for the first 6 results so you can compare them visually." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_design",
+    title: "Xem thiết kế",
+    description:
+      "Get one screen by id: metadata, tags, image URLs, the other approved pages of the same site, and (by default) the top of the desktop and mobile screenshots as images you can look at. Long pages are split into slices; use get_screenshot for the rest.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer", description: "Screen id from search_designs." },
+        include_images: { type: "boolean", default: true },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_screenshot",
+    title: "Lấy ảnh chụp",
+    description:
+      "Return one slice of a screen's full-page screenshot as an image (each slice covers 1600 CSS px of page height). Desktop slices are 1000px wide, mobile 450px. Use slice 0 for the top and increase to scroll down; the response says how many slices exist.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        device: { type: "string", enum: ["desktop", "mobile"], default: "desktop" },
+        slice: { type: "integer", minimum: 0, default: 0 },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_site",
+    title: "Xem website",
+    description: "Get one website with its tags and every approved screen (page and UI state) captured from it, to study a full site flow.",
+    inputSchema: {
+      type: "object",
+      properties: { site_id: { type: "integer" } },
+      required: ["site_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+] as const;
+
+export const INSTRUCTIONS =
+  "Siteatlas is a curated library of real website screenshots (desktop + mobile, full page), approved by a human and tagged by page type, visual style, site type and subject. " +
+  "Workflow: list_filters → search_designs (filter by page_types/styles/subjects) → get_design to look at a candidate → get_screenshot to scroll through long pages → get_site to see the whole site. " +
+  "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded.";
+
+export async function callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  const db = getSupabase();
+  switch (name) {
+    case "list_filters": {
+      const { data, error } = await db.rpc("filter_counts");
+      if (error) throw new Error(error.message);
+      const groups: Record<string, { value: string; label?: string; screens: number }[]> = { page_type: [], style: [], site_type: [], subject: [] };
+      for (const r of (data ?? []) as { category: string; name: string; n: number }[]) {
+        (groups[r.category] ??= []).push({ value: r.name, ...(r.category === "page_type" ? { label: PAGE_TYPE_LABEL[r.name] } : {}), screens: Number(r.n) });
+      }
+      const { count } = await db.from("pages").select("*", { count: "exact", head: true }).eq("pool", "qualified");
+      return json({ approved_screens: count ?? 0, filters: groups, all_page_types: PAGE_TYPES.map(([v, l]) => ({ value: v, label: l })) });
+    }
+
+    case "search_designs": {
+      const limit = int(args.limit, 12, 1, 30);
+      const offset = int(args.offset, 0, 0, 100000);
+      const { data, error } = await db.rpc("search_pages", {
+        q: str(args.query) ?? null,
+        page_types: strs(args.page_types) ?? null,
+        styles: strs(args.styles) ?? null,
+        site_types: strs(args.site_types) ?? null,
+        subjects: strs(args.subjects) ?? null,
+        tag_names: strs(args.tags) ?? null,
+        need_mobile: args.require_mobile === true,
+        lim: limit,
+        off: offset,
+      });
+      if (error) throw new Error(error.message);
+      const rows = (data ?? []) as Row[];
+      const total = Number(rows[0]?.total ?? 0);
+      const result = json({
+        total, offset, returned: rows.length, next_offset: offset + rows.length < total ? offset + rows.length : null,
+        results: rows.map(design),
+        ...(total === 0 ? { hint: "Không có kết quả. Gọi list_filters để xem giá trị lọc hợp lệ, hoặc nới bớt bộ lọc." } : {}),
+      });
+      if (args.include_previews === true) {
+        for (const r of rows.slice(0, 6)) {
+          try {
+            const img = await sliceImage(r.screenshot_path, "desktop", 0, { outWidth: 480, cssHeight: 900 });
+            result.content.push({ type: "text", text: `Preview #${r.id} — ${r.site_title} ${pathOf(r.url)}` }, { type: "image", data: img.data, mimeType: img.mimeType });
+          } catch { /* bỏ qua preview lỗi */ }
+        }
+      }
+      return result;
+    }
+
+    case "get_design": {
+      const id = int(args.id, NaN, 1, Number.MAX_SAFE_INTEGER);
+      if (!Number.isFinite(id)) throw new ToolError("Thiếu id.");
+      const row = await fetchRow(id);
+      const { data: siblings } = await db.from("pages").select("id, url, page_type").eq("site_id", row.site_id).eq("pool", "qualified").order("id");
+      const out = json({
+        ...design(row),
+        other_pages_of_site: (siblings ?? []).filter((s) => s.id !== id).map((s) => ({ id: s.id, path: pathOf(s.url), type: s.page_type })),
+      });
+      if (args.include_images !== false) {
+        const d = await sliceImage(row.screenshot_path, "desktop", 0);
+        out.content.push({ type: "text", text: `Desktop, phần 1/${d.slices} (get_screenshot để xem tiếp)` }, { type: "image", data: d.data, mimeType: d.mimeType });
+        if (row.mobile_path) {
+          const m = await sliceImage(row.mobile_path, "mobile", 0);
+          out.content.push({ type: "text", text: `Mobile, phần 1/${m.slices}` }, { type: "image", data: m.data, mimeType: m.mimeType });
+        }
+      }
+      return out;
+    }
+
+    case "get_screenshot": {
+      const id = int(args.id, NaN, 1, Number.MAX_SAFE_INTEGER);
+      if (!Number.isFinite(id)) throw new ToolError("Thiếu id.");
+      const device: Device = args.device === "mobile" ? "mobile" : "desktop";
+      const row = await fetchRow(id);
+      const path = device === "mobile" ? row.mobile_path : row.screenshot_path;
+      if (!path) throw new ToolError(`Thiết kế #${id} không có ảnh ${device}.`);
+      const slices = sliceCount(device === "mobile" ? row.mobile_height : row.height);
+      const slice = int(args.slice, 0, 0, slices - 1);
+      const img = await sliceImage(path, device, slice);
+      return {
+        content: [
+          { type: "text", text: `${row.site_title} ${pathOf(row.url)} — ${device}, phần ${slice + 1}/${img.slices}. Ảnh gốc: ${imageUrl(path)}` },
+          { type: "image", data: img.data, mimeType: img.mimeType },
+        ],
+        structuredContent: { id, device, slice, slices: img.slices, source_url: imageUrl(path) },
+      };
+    }
+
+    case "get_site": {
+      const siteId = int(args.site_id, NaN, 1, Number.MAX_SAFE_INTEGER);
+      if (!Number.isFinite(siteId)) throw new ToolError("Thiếu site_id.");
+      const { data: site } = await db.from("sites").select("id, title, url, source, source_url, published_at").eq("id", siteId).maybeSingle();
+      if (!site) throw new ToolError(`Không tìm thấy website #${siteId}.`);
+      const { data: tags } = await db.from("site_tags").select("tags(category, name)").eq("site_id", siteId);
+      const { data: rows, error } = await db.rpc("search_pages", { lim: 30 }).eq("site_id", siteId);
+      if (error) throw new Error(error.message);
+      return json({
+        site: { ...site, tags: (tags ?? []).map((t: any) => t.tags) },
+        screens: ((rows ?? []) as Row[]).map(design),
+      });
+    }
+
+    default:
+      throw new ToolError(`Tool không tồn tại: ${name}`);
+  }
+}
