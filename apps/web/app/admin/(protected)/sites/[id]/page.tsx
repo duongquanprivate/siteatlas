@@ -6,6 +6,8 @@ import PageGrid from "../../../../../components/PageGrid";
 import PageHeader from "../../../../../components/admin/PageHeader";
 import Status from "../../../../../components/admin/Status";
 import SiteProfile from "../../../../../components/admin/SiteProfile";
+import BrandVoice from "../../../../../components/admin/BrandVoice";
+import ScanProgress from "../../../../../components/admin/ScanProgress";
 import SiteAnalysis from "../../../../../components/admin/SiteAnalysis";
 import DeleteSiteButton from "../../../../../components/admin/DeleteSiteButton";
 import Icon from "../../../../../components/admin/Icon";
@@ -19,6 +21,8 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
     .select("id, url, title, screenshot_path, mobile_path, pool, page_type, found_by")
     .eq("site_id", site.id).order("depth").order("id");
   const list = pages ?? [];
+  // Số trang đã có chữ để AI học giọng văn (0 nếu chưa chạy migration 0016)
+  const { count: copyCount } = await db.from("pages").select("id", { count: "exact", head: true }).eq("site_id", site.id).not("copy", "is", null);
   const by = (p: string) => list.filter((x) => x.pool === p).length;
 
   return (
@@ -41,7 +45,9 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         <div className="adm-stat"><span className="label">Chờ duyệt</span><b>{by("unqualified")}</b></div>
         <div className="adm-stat"><span className="label">Đã duyệt</span><b>{by("qualified")}</b></div>
       </section>
+      <ScanProgress siteId={site.id} />
       <SiteAnalysis siteId={site.id} title={site.title} url={site.url} initial={((site as { ai_analysis?: unknown }).ai_analysis ?? null) as never} hasImages={list.some((p) => p.screenshot_path)} />
+      <BrandVoice siteId={site.id} initial={((site as { voice?: unknown }).voice ?? null) as never} pagesWithCopy={copyCount ?? 0} />
       <SiteProfile profile={(site as { profile?: unknown }).profile as never} />
       <PageGrid pages={list} showSite={false} />
     </>

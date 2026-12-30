@@ -2,8 +2,12 @@ import { rest, signIn, signOut, getSession } from "./lib/supabase.js";
 import { attach, detach, captureFull, captureVisible, dismissCookies, setTiming, DESKTOP, MOBILE } from "./lib/capture.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { scanApi } from "./lib/server.js";
+import { createJob, patchJob, readCommand } from "./lib/jobs.js";
 import { bareHost, findOrCreateSite, findSite, nextStateUrl, normalizeUrl, savePage } from "./lib/pool.js";
 import { robotsFor } from "./lib/robots.js";
+import { saveCopy } from "./lib/copy.js";
+import { tick as automationTick } from "./lib/automation.js";
+import { templateOf, pageFingerprint, similarity, MIN_BLOCKS, SAME_TEMPLATE } from "./lib/template.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_DEPTH = 3;
@@ -25,6 +29,63 @@ async function pageUrlOf(tabId) {
   return { tab, url };
 }
 
+// ---- Điều khiển lượt quét: tiến độ ghi vào scan_jobs, lệnh Tạm dừng / Dừng hẳn đến từ popup hoặc trang admin ----
+// Tạm dừng có hiệu lực sau trang đang chụp. Dừng hẳn không tiếp tục được: quét lại sẽ chạy từ trang đầu.
+let ctrl = null;
+async function beginCtrl(site, max) {
+  if (ctrl) return false;                      // đã có một lượt quét khác đang điều khiển
+  ctrl = { id: await createJob({ siteId: site.id, host: bareHost(new URL(site.url).hostname), title: site.title, max }), stop: false, paused: false, state: "running", failed: null };
+  ctrl.beat = setInterval(() => patchJob(ctrl?.id, {}), 10000);   // báo còn sống để trang admin biết extension chưa bị tắt
+  return true;
+}
+async function endCtrl(patch = {}) {
+  if (!ctrl) return;
+  clearInterval(ctrl.beat);
+  const status = ctrl.stop ? "stopped" : ctrl.failed ? "error" : "done";
+  await patchJob(ctrl.id, { status, command: null, finished_at: new Date().toISOString(), current: null, queued: 0, ...(ctrl.failed ? { error: String(ctrl.failed).slice(0, 300) } : {}), ...patch });
+  ctrl = null;
+}
+async function syncCommand() {
+  if (!ctrl?.id) return;
+  const r = await readCommand(ctrl.id);
+  if (!r) return;
+  if (r.command === "stop") ctrl.stop = true;
+  else if (r.command === "pause") ctrl.paused = true;
+  else if (r.command === "run") ctrl.paused = false;
+}
+/** Gọi giữa các bước. Đứng chờ khi đang tạm dừng; trả về true nếu phải dừng hẳn. */
+async function gate() {
+  if (!ctrl) return false;
+  for (;;) {
+    await syncCommand();
+    if (ctrl.stop || crawl?.stop) { ctrl.stop = true; return true; }
+    if (!ctrl.paused) {
+      if (ctrl.state === "paused") { ctrl.state = "running"; await patchJob(ctrl.id, { status: "running" }); await setCrawlFlag({ paused: false }); await log("Tiếp tục quét"); }
+      return false;
+    }
+    if (ctrl.state !== "paused") { ctrl.state = "paused"; await patchJob(ctrl.id, { status: "paused" }); await setCrawlFlag({ paused: true }); await log("Đã tạm dừng quét"); }
+    await sleep(1500);
+  }
+}
+/** Bọc một lượt chụp một trang: hiện tiến độ 0/1 → 1/1 trên admin và nhận lệnh Dừng. Đang có lượt khác thì chạy không điều khiển. */
+async function withCtrl(site, current, fn) {
+  const owns = await beginCtrl(site, 1);
+  if (owns) await patchJob(ctrl.id, { current });
+  try {
+    const r = await fn();
+    if (owns) ctrl.ok = true;
+    return r;
+  } catch (e) {
+    if (owns) ctrl.failed = e.message;
+    throw e;
+  } finally {
+    if (owns) await endCtrl(ctrl.ok && !ctrl.stop ? { done: 1 } : {});
+  }
+}
+async function setCrawlFlag(extra) {
+  const { crawl: c } = await chrome.storage.session.get("crawl");
+  if (c) await chrome.storage.session.set({ crawl: { ...c, ...extra } });
+}
 // ---- Chụp section của trang hiện tại: desktop + mobile ----
 const MAX_SCALE = 6;
 async function reloadWait(tabId) {
@@ -54,12 +115,14 @@ async function captureVerified(tabId, site, { url, title, pageId }) {
       res = await savePage(site, { url, title: title || t.title || "", desktop, mobile, pageId });
       pageId = res.id;
       if (!cfg.autoReview) return res;
+      if (await gate()) return res;
       let v;
       try { v = await scanApi("review", res.id); }
       catch (e) { await log(`AI chưa kiểm tra được ${name}: ${e.message}`, false); return res; }
       if (!v.bad?.length) break;
       const why = [...new Set(v.bad.map((b) => b.reason).filter(Boolean))].slice(0, 2).join("; ");
       if (attempt >= cfg.maxRetries) { await log(`${name}: còn ${v.bad.length}/${v.checked} section trống/lỗi sau ${attempt} lần chụp lại (${why})`, false); break; }
+      if (await gate()) return res;
       attempt++;
       scale = Math.min(MAX_SCALE, Math.max(scale, 1) * 1.8);
       force = attempt >= 2;
@@ -71,6 +134,7 @@ async function captureVerified(tabId, site, { url, title, pageId }) {
   } finally {
     setTiming({});
   }
+  await saveCopy(tabId, res.id); // chữ thật trên trang, để AI học giọng văn
   try {
     const f = await scanApi("finalize-page", res.id);
     res.final = f;
@@ -89,18 +153,26 @@ async function finishSite(site, force) {
   } catch (e) {
     await log(`AI chưa phân tích được website ${site.title}: ${e.message}`, false);
   }
+  try {
+    const v = await scanApi("finalize-voice", site.id, { force });
+    if (v.voice) await log(`${site.title}: giọng văn ${v.voice.tone.slice(0, 3).join(", ")}`);
+  } catch (e) {
+    await log(`AI chưa phân tích được giọng văn ${site.title}: ${e.message}`, false);
+  }
 }
 async function capturePage(tabId) {
   const { tab, url } = await pageUrlOf(tabId);
   const site = await findOrCreateSite(url, tab.title);
-  let r;
-  await attach(tabId);
-  try {
-    r = await captureVerified(tabId, site, { url, title: tab.title ?? "" });
-    await log(`Đã chụp ${r.sections} section ${new URL(url).pathname}`);
-  } finally {
-    await detach(tabId);
-  }
+  const r = await withCtrl(site, new URL(url).pathname, async () => {
+    await attach(tabId);
+    try {
+      const res = await captureVerified(tabId, site, { url, title: tab.title ?? "" });
+      await log(`Đã chụp ${res.sections} section ${new URL(url).pathname}`);
+      return res;
+    } finally {
+      await detach(tabId);
+    }
+  });
   await finishSite(site, false);
   return { ...r, siteId: site.id };
 }
@@ -118,14 +190,16 @@ async function recapture(tabId, pageId) {
   }).catch(() => {});
   await dismissCookies(tabId);
   await sleep(3000);
-  await attach(tabId);
-  try {
-    const t = await chrome.tabs.get(tabId);
-    const r = await captureVerified(tabId, site, { url: row.url, title: t.title ?? "", pageId: row.id });
-    await log(`Đã chụp lại ${r.sections} section ${new URL(row.url).pathname}`);
-  } finally {
-    await detach(tabId);
-  }
+  await withCtrl(site, new URL(row.url).pathname, async () => {
+    await attach(tabId);
+    try {
+      const t = await chrome.tabs.get(tabId);
+      const r = await captureVerified(tabId, site, { url: row.url, title: t.title ?? "", pageId: row.id });
+      await log(`Đã chụp lại ${r.sections} section ${new URL(row.url).pathname}`);
+    } finally {
+      await detach(tabId);
+    }
+  });
   await finishSite(site, false);
 }
 // ---- Quét từ admin: #siteatlas-scan=<số trang> (1 = chỉ trang này); cũ: #siteatlas-capture, #siteatlas-crawl=<số trang> ----
@@ -137,7 +211,7 @@ async function prepareTab(tabId) {
 async function addByUrl(tabId, crawlMax) {
   await prepareTab(tabId);
   if (crawlMax) {
-    if (crawl) throw new Error("Đang có một lượt crawl chạy.");
+    if (crawl || ctrl) throw new Error("Đang có một lượt quét khác chạy.");
     await runCrawl(tabId, Math.min(100, Math.max(1, crawlMax)));
     return;
   }
@@ -145,13 +219,43 @@ async function addByUrl(tabId, crawlMax) {
   await sleep(Math.round(3000 * (await getSettings()).delayScale));
   await capturePage(tabId);
 }
-const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+)|(scan)=(\d+))$/;
+// ---- Quét hàng đợi: lấy các website 'pending' (Siteinspire discover hoặc thêm tay) và quét lần lượt ----
+let queueStop = false;
+async function runQueue(tabId, count, pages) {
+  if (crawl) throw new Error("Đang có một lượt crawl chạy.");
+  queueStop = false;
+  const sites = await rest(`sites?select=id,title,url&crawl_status=eq.pending&order=published_at.desc.nullslast,id.desc&limit=${count}`);
+  if (!sites.length) { await log("Hàng đợi trống: không có website nào đang chờ quét."); return { ok: 0, total: 0 }; }
+  await log(`Quét hàng đợi: ${sites.length} website, tối đa ${pages} trang mỗi website`);
+  let ok = 0;
+  for (const s of sites) {
+    if (queueStop) break;
+    // Giữ chỗ để lượt quét khác (CLI, tab khác) không lấy trùng
+    const claimed = await rest(`sites?id=eq.${s.id}&crawl_status=eq.pending`, { method: "PATCH", prefer: "return=representation", body: { crawl_status: "crawling", crawl_error: null } });
+    if (!claimed?.length) continue;
+    let status = "done", error = null;
+    try {
+      await waitForLoad(tabId, s.url);
+      await runCrawl(tabId, pages, { closeTab: true });
+      if (queueStop) status = "pending"; // bị dừng giữa chừng: trả lại hàng đợi
+      else ok++;
+    } catch (e) {
+      status = /robots\.txt/.test(e.message) ? "blocked" : "failed";
+      error = e.message.slice(0, 500);
+      await log(`${s.title}: ${e.message}`, false);
+    }
+    await rest(`sites?id=eq.${s.id}`, { method: "PATCH", body: { crawl_status: status, crawl_error: error } }).catch(() => {});
+  }
+  await log(`${queueStop ? "Đã dừng" : "Xong"} hàng đợi: ${ok}/${sites.length} website`);
+  return { ok, total: sites.length };
+}
+const AUTO = /#siteatlas-(?:(recapture)=(\d+)|(capture)|(crawl)=(\d+)|(scan)=(\d+)|(queue)=(\d+)x(\d+))$/;
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   const m = info.status === "complete" && tab.url?.match(AUTO);
   if (!m || recapturing.has(tabId)) return;
   recapturing.add(tabId);
   const pages = m[4] ? Number(m[5]) : m[6] ? Number(m[7]) : 0;
-  const job = m[1] ? recapture(tabId, Number(m[2])) : addByUrl(tabId, pages > 1 ? pages : 0);
+  const job = m[1] ? recapture(tabId, Number(m[2])) : m[8] ? runQueue(tabId, Math.min(50, Math.max(1, Number(m[9]))), Math.min(100, Math.max(1, Number(m[10])))) : addByUrl(tabId, pages > 1 ? pages : 0);
   job
     .then(() => chrome.tabs.remove(tabId).catch(() => {}))
     .catch(async (e) => {
@@ -192,7 +296,7 @@ const sectionOf = (url) => {
   return parts.length <= 1 ? "/" : "/" + parts.slice(0, -1).join("/");
 };
 
-async function runCrawl(fromTabId, maxPages) {
+async function runCrawl(fromTabId, maxPages, { closeTab = false } = {}) {
   const { tab: from, url: start } = await pageUrlOf(fromTabId);
   const cfg = await getSettings();
   const robots = await robotsFor(new URL(start).origin);
@@ -202,26 +306,34 @@ async function runCrawl(fromTabId, maxPages) {
 
   const tab = await chrome.tabs.create({ url: "about:blank", windowId: from.windowId, index: from.index + 1, active: true });
   crawl = { stop: false, tabId: tab.id };
+  await beginCtrl(site, maxPages);
   const queue = [{ url: start, depth: 0 }];
   const seen = new Set([start]);
   const perSection = new Map();
-  let done = 0, errors = 0;
-  const status = (extra = {}) => setCrawl({
-    running: true, siteId: site.id, site: site.title, done, max: maxPages, queued: queue.length, errors, ...extra,
-  });
+  const templates = new Map();      // chữ ký template URL -> số trang đã xếp hàng
+  const fingerprints = new Map();   // thư mục cha -> các dấu vân tay cấu trúc của trang đã chụp
+  const claimed = new Map();        // url -> chữ ký template đã giữ chỗ (để trả lại khi lỗi)
+  let done = 0, errors = 0, skipped = 0;
+  const status = (extra = {}) => {
+    patchJob(ctrl?.id, { done, errors, skipped, queued: queue.length, ...(extra.current ? { current: new URL(extra.current).pathname } : {}) });
+    return setCrawl({
+      running: true, paused: Boolean(ctrl?.paused), siteId: site.id, site: site.title, done, max: maxPages, queued: queue.length, errors, skipped, ...extra,
+    });
+  };
 
   await status({ current: start });
   await log(`Bắt đầu crawl ${host} (tối đa ${maxPages} trang)`);
   try {
     await attach(tab.id);
-    while (queue.length && done < maxPages && !crawl.stop) {
+    while (queue.length && done < maxPages) {
+      if (await gate()) break;        // tạm dừng thì đứng chờ ở đây; dừng hẳn thì thoát
       const { url, depth } = queue.shift();
       if (!robots(url)) continue;
       await status({ current: url });
       try {
         await waitForLoad(tab.id, url);
         await sleep(Math.round(3000 * cfg.delayScale));
-        if (crawl.stop) break;
+        if (crawl.stop || ctrl?.stop) break;
         const t = await chrome.tabs.get(tab.id);
         const finalUrl = normalizeUrl(t.url ?? "") ?? url;
         if (bareHost(new URL(finalUrl).hostname) !== host) continue;
@@ -232,36 +344,64 @@ async function runCrawl(fromTabId, maxPages) {
         const [{ result: hrefs }] = depth < MAX_DEPTH
           ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll("a[href]")].map((a) => a.href) })
           : [{ result: [] }];
-        await captureVerified(tab.id, site, { url: finalUrl, title: t.title ?? "" });
-        done++;
+        // Lớp 2: trang con có cấu trúc giống hệt một trang đã chụp cùng thư mục thì chỉ lấy link, không chụp lại.
+        const dir = sectionOf(finalUrl);
+        let fp = [];
+        if (dir !== "/") {
+          [{ result: fp = [] }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageFingerprint }).catch(() => [{ result: [] }]);
+        }
+        const known = fingerprints.get(dir) ?? [];
+        const twin = fp.length >= MIN_BLOCKS && known.some((k) => similarity(k, fp) >= SAME_TEMPLATE);
+        if (twin) {
+          skipped++;
+          await log(`Bỏ qua ${new URL(finalUrl).pathname}: cùng template với trang đã chụp trong ${dir}`);
+        } else {
+          await captureVerified(tab.id, site, { url: finalUrl, title: t.title ?? "" });
+          done++;
+          if (fp.length >= MIN_BLOCKS) fingerprints.set(dir, [...known, fp]);
+        }
 
         for (const href of hrefs ?? []) {
           const n = normalizeUrl(href, finalUrl);
           if (!n || seen.has(n)) continue;
           const u = new URL(n);
           if (bareHost(u.hostname) !== host || SKIP_EXT.test(u.pathname) || SKIP_PATH.test(u.pathname)) continue;
+          // Lớp 1: mỗi template URL (/products/:slug, /blog/:slug...) chỉ lấy vài trang đại diện.
+          const tpl = templateOf(n);
+          if (tpl.limit !== null && (templates.get(tpl.sig) ?? 0) >= tpl.limit) continue;
           const sec = sectionOf(n);
           if (sec !== "/") {
             if ((perSection.get(sec) ?? 0) >= MAX_PER_SECTION) continue;
             perSection.set(sec, (perSection.get(sec) ?? 0) + 1);
           }
+          if (tpl.limit !== null) { templates.set(tpl.sig, (templates.get(tpl.sig) ?? 0) + 1); claimed.set(n, tpl.sig); }
           seen.add(n);
           queue.push({ url: n, depth: depth + 1 });
         }
       } catch (e) {
         errors++;
+        // Trang đại diện bị lỗi: trả chỗ để một trang khác cùng template được thử.
+        const sig = claimed.get(url);
+        if (sig) templates.set(sig, Math.max(0, (templates.get(sig) ?? 1) - 1));
         await log(`Lỗi ${new URL(url).pathname}: ${e.message}`, false);
         if (/No tab with id|tab was closed/i.test(e.message)) break;
       }
+      await status({});
       await sleep(cfg.pageDelayMs);
     }
+  } catch (e) {
+    if (ctrl) ctrl.failed = e.message;
+    throw e;
   } finally {
-    const stopped = crawl?.stop ?? false;
+    if (crawl?.stop && ctrl) ctrl.stop = true;
+    const stopped = crawl?.stop || ctrl?.stop || false;
     await detach(tab.id);
     crawl = null;
-    await setCrawl({ running: false, siteId: site.id, site: site.title, done, max: maxPages, errors, stopped, finishedAt: Date.now() });
-    await log(`${stopped ? "Đã dừng" : "Xong"} crawl ${host}: ${done} trang${errors ? `, ${errors} lỗi` : ""}`);
-    if (done) await finishSite(site, true);
+    if (closeTab) await chrome.tabs.remove(tab.id).catch(() => {});
+    await setCrawl({ running: false, siteId: site.id, site: site.title, done, max: maxPages, errors, skipped, stopped, finishedAt: Date.now() });
+    await log(`${stopped ? "Đã dừng" : "Xong"} crawl ${host}: ${done} trang${skipped ? `, bỏ qua ${skipped} trang trùng template` : ""}${errors ? `, ${errors} lỗi` : ""}`);
+    await endCtrl({ done, errors, skipped });
+    if (done && !stopped) await finishSite(site, true);
   }
 }
 
@@ -285,7 +425,7 @@ const handlers = {
   capturePage: ({ tabId }) => capturePage(tabId),
   captureState: ({ tabId }) => captureState(tabId),
   startCrawl: async ({ tabId, maxPages }) => {
-    if (crawl) throw new Error("Đang có một lượt crawl chạy.");
+    if (crawl || ctrl) throw new Error("Đang có một lượt quét khác chạy.");
     const n = Math.min(100, Math.max(1, Number(maxPages) || 20));
     runCrawl(tabId, n).catch(async (e) => {
       crawl = null;
@@ -294,7 +434,13 @@ const handlers = {
     });
     return true;
   },
-  stopCrawl: async () => { if (crawl) crawl.stop = true; return true; },
+  stopCrawl: async () => {
+    if (crawl) crawl.stop = true;
+    if (ctrl) { ctrl.stop = true; await patchJob(ctrl.id, { command: "stop", status: "stopping" }); }
+    return true;
+  },
+  pauseCrawl: async () => { if (ctrl) { ctrl.paused = true; await setCrawlFlag({ paused: true }); await patchJob(ctrl.id, { command: "pause" }); } return true; },
+  resumeCrawl: async () => { if (ctrl) { ctrl.paused = false; await setCrawlFlag({ paused: false }); await patchJob(ctrl.id, { command: "run" }); } return true; },
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -303,3 +449,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   Promise.resolve(h(msg)).then((data) => reply({ ok: true, data }), (e) => reply({ ok: false, error: e.message }));
   return true;
 });
+
+// ---- Lịch tự động (cài đặt ở admin → Website → Tự động hoá) ----
+chrome.alarms.get("automation", (a) => { if (!a) chrome.alarms.create("automation", { periodInMinutes: 1 }); });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "automation") automationTick({ log, runQueue }).catch(() => {});
+});
+chrome.runtime.onStartup.addListener(() => { automationTick({ log, runQueue }).catch(() => {}); });

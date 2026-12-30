@@ -3,6 +3,7 @@ import { createSessionClient } from "../../../lib/supabase-server";
 import { fmtDate } from "../../../lib/format";
 import PageHeader from "../../../components/admin/PageHeader";
 import Status from "../../../components/admin/Status";
+import ScanProgress from "../../../components/admin/ScanProgress";
 import Icon from "../../../components/admin/Icon";
 
 export const metadata = { title: "Tổng quan · Siteatlas Admin" };
@@ -25,16 +26,17 @@ export default async function AdminHome() {
   const reviewed = qualified;
   const total = pending + reviewed;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
-  const stats = [
-    { label: "Website", value: sites, hint: "đã thu thập", href: "/admin/sites" },
-    { label: "Chờ duyệt", value: pending, hint: "trong unqualified pool", href: "/admin/pool" },
-    { label: "Đã duyệt", value: qualified, hint: "hiện trên Khám phá", href: "/admin/pool?pool=qualified" },
+  const steps = [
+    { n: "01 · Thu thập", value: sites, hint: "website đã thu thập", href: "/admin/sites", tone: "" },
+    { n: "02 · Chờ duyệt", value: pending, hint: "ảnh trong unqualified pool", href: "/admin/pool", tone: "warn" },
+    { n: "03 · Công khai", value: qualified, hint: "ảnh đã duyệt, hiện trên Khám phá", href: "/admin/pool?pool=qualified", tone: "ok" },
   ];
 
   return (
     <>
-      <PageHeader title="Tổng quan" subtitle="Tình hình thu thập và duyệt giao diện." />
+      <PageHeader kicker="Siteatlas / Admin" title={<>Tổng <em>quan</em></>} subtitle="Tình hình thu thập và duyệt giao diện." />
 
+      <ScanProgress />
       {pending > 0 && (
         <Link href="/admin/pool" className="adm-callout">
           <span className="adm-callout-icon"><Icon name="inbox" /></span>
@@ -43,12 +45,13 @@ export default async function AdminHome() {
         </Link>
       )}
 
-      <section className="adm-stats">
-        {stats.map((s) => (
-          <Link key={s.label} href={s.href} className="adm-stat">
-            <span className="label">{s.label}</span>
+      <section className="adm-flow" aria-label="Quy trình từ thu thập đến công khai">
+        {steps.map((s) => (
+          <Link key={s.n} href={s.href} className={`step ${s.tone}`}>
+            <span className="k">{s.n}</span>
             <b>{s.value.toLocaleString("vi-VN")}</b>
             <span className="hint">{s.hint}</span>
+            <span className="go"><Icon name="arrow" size={16} /></span>
           </Link>
         ))}
       </section>

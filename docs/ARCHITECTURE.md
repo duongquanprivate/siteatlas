@@ -28,3 +28,11 @@ Crawler và tagger chạy trên máy bạn hoặc CI, không chạy trên hostin
 3. Tagger: prompt, taxonomy, batch, retry
 4. Web: lọc tag, tìm kiếm, trang chi tiết
 5. Sau này: embedding (pgvector) để tìm theo ngữ nghĩa
+
+## Hàng đợi quét và lịch tự động (làm hết trên trình duyệt)
+Website có `crawl_status = 'pending'` là hàng đợi.
+1. Admin → Kết nối → Siteinspire MCP → Kết nối (OAuth, token lưu ở bảng `integrations`, tự làm mới).
+2. Admin → Website → Tự động hoá: bật lịch, đặt giờ, số website duyệt/quét. Cài đặt lưu ở `app_settings` (`key = 'automation'`).
+3. Extension kiểm tra mỗi phút (`chrome.alarms`). Đến giờ thì gọi `/api/extension/scan` action `discover` để lấy website mới vào hàng đợi, rồi quét `scan_sites` website đầu hàng đợi. Chrome đóng đúng giờ thì chạy bù khi mở lại.
+4. "Tìm website mới ngay" chạy thẳng trên server. "Chạy cả quy trình ngay" nhờ extension chạy trong vòng 1 phút. "Quét hàng đợi" mở tab để extension quét tay.
+Các lệnh `npm run discover | queue | scheduler` vẫn còn cho ai muốn chạy headless trên máy bot, không bắt buộc.

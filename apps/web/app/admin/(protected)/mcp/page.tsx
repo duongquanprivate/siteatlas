@@ -42,7 +42,7 @@ export default async function McpPage() {
 
   return (
     <>
-      <PageHeader title="MCP" subtitle="Cho trợ lý AI (Kiro, Claude, Cursor…) tra cứu thư viện: lọc theo tag, xem ảnh, tải về để thiết kế theo." />
+      <PageHeader kicker="Cài đặt" title="MCP cho AI" subtitle="Cho trợ lý AI (Kiro, Claude, Cursor…) tra cứu thư viện: lọc theo tag, xem ảnh, tải về để thiết kế theo." />
 
       <section className="adm-panel adm-mcp-url">
         <div>

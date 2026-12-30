@@ -36,7 +36,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHeader title="Duyệt ảnh" subtitle="Ảnh crawler, simulator và extension vừa chụp. Duyệt để đưa lên trang Khám phá, kèm loại trang."
+      <PageHeader kicker="Thu thập" title="Duyệt ảnh" subtitle="Ảnh crawler, simulator và extension vừa chụp. Duyệt để đưa lên trang Khám phá, kèm loại trang."
         actions={counts.unqualified > 0 && <Link className="adm-btn primary lg" href="/admin/pool/review">Duyệt nhanh · {counts.unqualified} ảnh</Link>} />
       <div className="adm-toolbar">
         <Tabs items={POOLS.map(([p, l]) => ({ href: `?pool=${p}`, label: l, count: counts[p], on: pool === p }))} />

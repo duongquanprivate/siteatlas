@@ -3,9 +3,28 @@
   "name": "Siteatlas Capture",
   "version": "0.1.0",
   "description": "Chụp và crawl giao diện website ngay trong trình duyệt, đưa vào unqualified pool của Siteatlas.",
-  "action": { "default_popup": "popup.html", "default_title": "Siteatlas" },
-  "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["activeTab", "scripting", "debugger", "storage", "tabs"],
-  "host_permissions": ["<all_urls>"],
-  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Siteatlas"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "debugger",
+    "storage",
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
 }

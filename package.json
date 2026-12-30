@@ -9,6 +9,9 @@
   "scripts": {
     "build": "tsc -b && npm run build -w @siteatlas/web && node scripts/postbuild.mjs",
     "crawl": "tsx --env-file=.env packages/crawler/src/cli.ts",
+    "discover": "tsx --env-file=.env packages/crawler/src/queue-cli.ts discover",
+    "queue": "tsx --env-file=.env packages/crawler/src/queue-cli.ts queue",
+    "scheduler": "tsx --env-file=.env packages/crawler/src/queue-cli.ts scheduler",
     "tag": "tsx --env-file=.env packages/tagger/src/cli.ts",
     "siteinspire:login": "tsx packages/crawler/src/siteinspire/cli.ts login",
     "siteinspire:tools": "tsx packages/crawler/src/siteinspire/cli.ts tools",

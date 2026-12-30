@@ -145,6 +145,21 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "get_brand_voice",
+    title: "Giọng văn thương hiệu",
+    description:
+      "Learn how a website's brand writes (tone, mood, point of view, sentence rhythm, vocabulary, headline and CTA patterns, real quotes) so you can write NEW copy in the same voice. Pass `site` as a name, domain or id (e.g. 'Linear', 'stripe.com'). Without `site` it lists the sites that have a voice profile. Returns the profile, real copy samples from the site (headings, buttons, paragraphs) and a ready-made `writing_brief`. To write: follow the brief, imitate the sample phrases' rhythm (never copy them), then check the result against `do` / `dont`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        site: { type: "string", description: "Site name, domain or numeric id. Omit to list sites with a voice profile." },
+        samples: { type: "boolean", default: true, description: "Include real copy samples from the site." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "get_site",
     title: "Xem website",
     description: "Get one website with its tags, its AI analysis (what the site is about, industry, site type, design style), its tech profile (fonts, type scale, grid/container/breakpoints, technologies) and every approved screen (page and UI state) captured from it, to study a full site flow.",
@@ -158,10 +173,29 @@ export const TOOLS = [
   },
 ] as const;
 
+function writingBrief(title: string, v: any): string {
+  const q = (a: any[] = []) => a.map((x) => `  - ${x}`).join("\n");
+  return [
+    `Write in the voice of ${title}.`,
+    `Voice: ${v.summary}`,
+    `Tone: ${v.tone.join(", ")}. Mood: ${v.mood.join(", ")}. Personality: ${v.personality}`,
+    `Point of view: ${v.point_of_view}. Formality ${v.formality}/5. Language: ${v.language}.`,
+    `Sentences: ${v.sentence_style} (about ${v.avg_sentence_words} words per sentence).`,
+    `Vocabulary: favour ${v.vocabulary.favored.join(", ") || "plain words"}; avoid ${v.vocabulary.avoided.join(", ") || "nothing specific"}. ${v.vocabulary.jargon_level}`,
+    `Devices: ${v.devices.join("; ")}`,
+    `Mechanics: ${v.mechanics}`,
+    v.headline_patterns?.length ? `Headline patterns:\n${q(v.headline_patterns.map((p: any) => `${p.pattern} e.g. "${p.example}"`))}` : "",
+    v.cta_patterns?.length ? `CTA patterns:\n${q(v.cta_patterns.map((p: any) => `${p.pattern} e.g. "${p.example}"`))}` : "",
+    `Do:\n${q(v.do)}`,
+    `Don't:\n${q(v.dont)}`,
+    v.sample_phrases?.length ? `Real lines from the site (match their rhythm, do not copy):\n${q(v.sample_phrases.map((x: string) => `"${x}"`))}` : "",
+  ].filter(Boolean).join("\n");
+}
 export const INSTRUCTIONS =
   "Siteatlas is a curated library of real website screenshots (desktop + mobile, full page), approved by a human and tagged by page type, visual style, site type and subject. " +
   "Workflow: list_filters → search_designs (filter by page_types/styles/subjects) → get_design to look at a candidate → get_screenshot to scroll through long pages (or get_section to study one block at a time) → get_site to see the whole site. " +
-  "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded.";
+  "Use the screens as visual references for layout, hierarchy, typography and components; cite the site and page you based a design on. Image URLs are public and can be downloaded. " +
+  "To write copy like a given website (\"write like Linear\"), call get_brand_voice with the site name and follow its writing_brief.";
 
 export async function callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
   const db = getSupabase();
@@ -286,6 +320,63 @@ export async function callTool(name: string, args: Record<string, unknown> = {})
         ],
         structuredContent: { id, device, index, count: list.length, section: sections[index - 1], animations: anims },
       };
+    }
+    case "get_brand_voice": {
+      const q = str(args.site);
+      const cols = "id, title, url, voice";
+      const qualified = async (ids: number[]) => {
+        if (!ids.length) return new Set<number>();
+        const { data } = await db.from("pages").select("site_id").in("site_id", ids).eq("pool", "qualified");
+        return new Set((data ?? []).map((r: any) => r.site_id as number));
+      };
+      let rows: { id: number; title: string; url: string; voice: any }[] = [];
+      if (!q) {
+        const { data, error } = await db.from("sites").select(cols).not("voice", "is", null).order("title").limit(100);
+        if (error) throw new ToolError("Chưa có dữ liệu giọng văn (cần chạy migration 0016 và quét website).");
+        const ok = await qualified((data ?? []).map((r: any) => r.id));
+        const list = (data ?? []).filter((r: any) => ok.has(r.id));
+        return json({ count: list.length, sites: list.map((r: any) => ({ id: r.id, title: r.title, url: r.url, tone: r.voice.tone, language: r.voice.language })),
+          hint: "Gọi lại get_brand_voice với site = tên hoặc id để lấy hồ sơ đầy đủ." });
+      }
+      if (/^\d+$/.test(q)) {
+        const { data } = await db.from("sites").select(cols).eq("id", Number(q)).maybeSingle();
+        if (data) rows = [data as any];
+      }
+      if (!rows.length) {
+        const safe = q.replace(/[^\p{L}\p{N} .\-]/gu, "").trim();
+        if (!safe) throw new ToolError("Tên website không hợp lệ.");
+        const { data, error } = await db.from("sites").select(cols).or(`title.ilike.%${safe}%,url.ilike.%${safe}%`).limit(10);
+        if (error) throw new ToolError("Chưa có dữ liệu giọng văn (cần chạy migration 0016 và quét website).");
+        rows = (data ?? []) as any;
+      }
+      const ok = await qualified(rows.map((r) => r.id));
+      rows = rows.filter((r) => ok.has(r.id));
+      if (!rows.length) throw new ToolError(`Không tìm thấy website "${q}" trong thư viện.`);
+      const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
+      const exact = rows.filter((r) => r.title.toLowerCase() === q.toLowerCase() || host(r.url) === q.toLowerCase().replace(/^www\./, ""));
+      const picked = exact.length === 1 ? exact[0] : rows.length === 1 ? rows[0] : null;
+      if (!picked) {
+        return json({ ambiguous: true, candidates: rows.map((r) => ({ id: r.id, title: r.title, url: r.url, has_voice: Boolean(r.voice) })), hint: "Gọi lại với site = id của website bạn muốn." });
+      }
+      if (!picked.voice) throw new ToolError(`Website "${picked.title}" chưa có hồ sơ giọng văn. Vào admin của website này và bấm "AI phân tích giọng văn".`);
+      let samples: Record<string, unknown>[] | undefined;
+      if (args.samples !== false) {
+        const { data } = await db.from("pages").select("url, copy").eq("site_id", picked.id).eq("pool", "qualified").not("copy", "is", null).order("depth").order("id").limit(30);
+        const pages = (data ?? []).filter((p: any) => !new URL(p.url).hash.startsWith("#state-"));
+        pages.sort((a: any, b: any) => Number(new URL(b.url).pathname === "/") - Number(new URL(a.url).pathname === "/"));
+        samples = pages.slice(0, 4).map((p: any) => ({
+          path: new URL(p.url).pathname,
+          headings: (p.copy.headings ?? []).slice(0, 12).map((h: any) => h.text),
+          buttons: (p.copy.ctas ?? []).slice(0, 10),
+          paragraphs: (p.copy.paragraphs ?? []).slice(0, 8),
+        }));
+      }
+      return json({
+        site: { id: picked.id, title: picked.title, url: picked.url },
+        voice: picked.voice,
+        ...(samples ? { samples } : {}),
+        writing_brief: writingBrief(picked.title, picked.voice),
+      });
     }
     case "get_site": {
       const siteId = int(args.site_id, NaN, 1, Number.MAX_SAFE_INTEGER);

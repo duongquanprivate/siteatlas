@@ -54,10 +54,12 @@ async function renderCrawl() {
   $("crawlBtn").hidden = running;
   $("crawlStatus").hidden = !running && !crawl;
   $("stopBtn").hidden = !running;
+  $("pauseBtn").hidden = !running;
+  $("pauseBtn").textContent = crawl?.paused ? "Tiếp tục" : "Tạm dừng";
   if (!crawl) return;
   $("crawlBar").style.width = `${Math.round(((crawl.done ?? 0) / (crawl.max || 1)) * 100)}%`;
   $("crawlText").textContent = running
-    ? `${crawl.done}/${crawl.max} trang · ${crawl.site} · đang mở ${crawl.current ? new URL(crawl.current).pathname : ""}`
+    ? `${crawl.paused ? "Tạm dừng · " : ""}${crawl.done}/${crawl.max} trang · ${crawl.site} · đang mở ${crawl.current ? new URL(crawl.current).pathname : ""}`
     : crawl.error ? `Không crawl được: ${crawl.error}`
     : `${crawl.stopped ? "Đã dừng" : "Xong"}: ${crawl.done} trang của ${crawl.site}${crawl.errors ? ` · ${crawl.errors} lỗi` : ""}`;
 }
@@ -109,7 +111,15 @@ $("crawlBtn").addEventListener("click", async () => {
   } catch (e) { message(e.message, false); }
   await renderCrawl();
 });
-$("stopBtn").addEventListener("click", async () => { await call("stopCrawl"); });
+$("stopBtn").addEventListener("click", async () => {
+  if (!confirm("Dừng hẳn lượt quét này? Không thể tiếp tục: quét lại sẽ bắt đầu từ trang đầu.")) return;
+  await call("stopCrawl");
+});
+$("pauseBtn").addEventListener("click", async () => {
+  const { crawl } = await chrome.storage.session.get("crawl");
+  await call(crawl?.paused ? "resumeCrawl" : "pauseCrawl");
+  await renderCrawl();
+});
 
 // Cài đặt tốc độ chụp
 async function loadSettings() {

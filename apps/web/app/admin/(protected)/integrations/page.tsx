@@ -2,13 +2,14 @@ import { createSessionClient } from "../../../../lib/supabase-server";
 import { getIntegration } from "../../../../lib/mobbin";
 import { fmtDate } from "../../../../lib/format";
 import { disconnectMobbin } from "../../integrations-actions";
+import { disconnectSiteinspire } from "../../automation-actions";
+import { getIntegration as getSiteinspire } from "../../../../lib/siteinspire";
 import MobbinTest from "../../../../components/MobbinTest";
 import PageHeader from "../../../../components/admin/PageHeader";
 
 export const metadata = { title: "Kết nối · Siteatlas Admin" };
 
 const UPCOMING = [
-  { name: "Siteinspire", desc: "Nguồn website mới. Đang đăng nhập qua CLI trên máy chạy crawler.", mark: "Si", tone: "neutral" },
   { name: "Chrome extension", desc: "Chụp và crawl ngay trên trình duyệt. Tải và xem hướng dẫn cài ở mục Chrome extension.", mark: "Ex", tone: "neutral" },
   { name: "Gemini", desc: "AI của simulator và tagger. Cấu hình bằng GEMINI_API_KEY trên máy chạy bot.", mark: "G", tone: "blue" },
 ];
@@ -18,11 +19,13 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const db = await createSessionClient();
   const m = await getIntegration(db);
   const connected = Boolean(m?.access_token);
+  const si = await getSiteinspire(db).catch(() => null);
+  const siConnected = Boolean(si?.access_token || si?.refresh_token);
 
   return (
     <>
-      <PageHeader title="Kết nối" subtitle="Dịch vụ bên ngoài Siteatlas dùng để lấy dữ liệu và tham khảo giao diện." />
-      {sp.connected && <p className="adm-alert ok">Đã kết nối Mobbin.</p>}
+      <PageHeader kicker="Cài đặt" title="Kết nối" subtitle="Dịch vụ bên ngoài Siteatlas dùng để lấy dữ liệu và tham khảo giao diện." />
+      {sp.connected && <p className="adm-alert ok">Đã kết nối {sp.connected === "siteinspire" ? "Siteinspire" : "Mobbin"}.</p>}
       {sp.error && <p className="adm-alert err">Kết nối thất bại: {sp.error}</p>}
 
       <h2 className="adm-h2">Đang dùng trên web</h2>
@@ -50,6 +53,23 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         {connected && <div className="adm-integ-extra"><MobbinTest /></div>}
       </section>
 
+      <section className="adm-panel flush">
+        <div className="adm-integ">
+          <span className="adm-integ-logo neutral">Si</span>
+          <div className="grow">
+            <div className="adm-integ-title"><b>Siteinspire MCP</b><span className="adm-chip">Nguồn website mới</span></div>
+            <p className="muted">Lấy danh sách website mới để đưa vào hàng đợi quét (Website → Tự động hoá).</p>
+            {siConnected && <p className="adm-integ-meta">{si!.account?.email ?? si!.account?.name ?? "Tài khoản Siteinspire"} · kết nối {fmtDate(si!.connected_at)} · token tự làm mới</p>}
+          </div>
+          <div className="adm-integ-side">
+            <span className={`adm-status ${siConnected ? "s-done" : "s-pending"}`}><i />{siConnected ? "Đã kết nối" : "Chưa kết nối"}</span>
+            <div className="adm-actions">
+              {siConnected && <form action={disconnectSiteinspire}><button className="adm-btn">Ngắt</button></form>}
+              <a className={`adm-btn ${siConnected ? "" : "primary"}`} href="/api/oauth/siteinspire/start">{siConnected ? "Kết nối lại" : "Kết nối"}</a>
+            </div>
+          </div>
+        </div>
+      </section>
       <h2 className="adm-h2">Cấu hình trên máy chạy bot</h2>
       <section className="adm-panel flush">
         {UPCOMING.map((u) => (

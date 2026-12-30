@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { createSessionClient } from "../../../../lib/supabase-server";
+import { DEFAULT_AUTOMATION, type Automation } from "../../../../lib/automation";
+import { getIntegration as getSiteinspire } from "../../../../lib/siteinspire";
 import { fmtDate, STATUS_LABEL } from "../../../../lib/format";
 import PageHeader from "../../../../components/admin/PageHeader";
 import Tabs from "../../../../components/admin/Tabs";
 import Pager from "../../../../components/admin/Pager";
 import Status from "../../../../components/admin/Status";
 import AddUrlForm from "../../../../components/admin/AddUrlForm";
+import ScanProgress from "../../../../components/admin/ScanProgress";
+import AutomationPanel from "../../../../components/admin/AutomationPanel";
+import QueuePanel from "../../../../components/admin/QueuePanel";
 import AnalyzeAllSites from "../../../../components/admin/AnalyzeAllSites";
 import DeleteSiteButton from "../../../../components/admin/DeleteSiteButton";
 import Icon from "../../../../components/admin/Icon";
@@ -35,13 +40,19 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
   const { data: ai } = await db.from("sites").select("id, ai_analysis").range(0, 4999);
   const analysis = new Map((ai ?? []).map((r: any) => [r.id as number, r.ai_analysis as { industry?: string; style_tags?: string[] } | null]));
   const missing = ai ? (ai as any[]).filter((r) => !r.ai_analysis).map((r) => r.id as number) : [];
+  const { data: autoRow } = await db.from("app_settings").select("value").eq("key", "automation").maybeSingle();
+  const si = await getSiteinspire(db).catch(() => null);
+  const automation: Automation = { ...DEFAULT_AUTOMATION, ...(autoRow?.value ?? {}) };
   const qs = (o: Record<string, string | number>) =>
     "?" + new URLSearchParams(Object.entries({ status, ...o }).filter(([, v]) => v !== "" && String(v) !== "1").map(([k, v]) => [k, String(v)]));
 
   return (
     <>
-      <PageHeader title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
+      <PageHeader kicker="Thu thập" title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
       <AddUrlForm />
+      <QueuePanel pending={counts.find(([s]) => s === "pending")?.[1] ?? 0} />
+      <ScanProgress />
+      <AutomationPanel initial={automation} connected={Boolean(si?.access_token || si?.refresh_token)} />
       <AnalyzeAllSites ids={missing} />
       <Tabs items={counts.filter(([s, n]) => !s || n > 0 || s === status).map(([s, n]) => ({
         href: s ? `?status=${s}` : "?", label: s ? STATUS_LABEL[s] : "Tất cả", count: n, on: s === status,

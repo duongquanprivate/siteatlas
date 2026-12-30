@@ -26,6 +26,7 @@ export default function ExtensionPage() {
   return (
     <>
       <PageHeader
+        kicker="Cài đặt"
         title="Chrome extension"
         subtitle="Siteatlas Capture: chụp và crawl giao diện ngay trên trình duyệt, ảnh vào thẳng pool chờ duyệt."
         actions={build

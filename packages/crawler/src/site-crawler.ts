@@ -1,6 +1,7 @@
 // Duyệt một website: bắt đầu từ trang chủ, đi theo các link nội bộ (BFS), chụp từng trang desktop + mobile.
 import type { Browser } from "playwright";
 import { loadRobots } from "./robots.js";
+import { MIN_BLOCKS, PAGE_FINGERPRINT, SAME_TEMPLATE, similarity, templateOf } from "./template.js";
 import {
   autoScroll, captureMobile, desktopContext, dismissCookieBanner, gotoAndSettle, mobileContext, shoot,
   type CapturedPage,
@@ -78,6 +79,9 @@ export async function crawlWebsite(
   const queue: { url: string; depth: number }[] = [{ url: start, depth: 0 }];
   const seen = new Set([start]);
   const perSection = new Map<string, number>();
+  const templates = new Map<string, number>();      // chữ ký template URL -> số trang đã xếp hàng
+  const fingerprints = new Map<string, string[][]>(); // thư mục cha -> dấu vân tay cấu trúc các trang đã chụp
+  const claimed = new Map<string, string>();         // url -> template đã giữ chỗ (trả lại khi lỗi)
   let captured = 0;
 
   try {
@@ -102,33 +106,47 @@ export async function crawlWebsite(
 
         await dismissCookieBanner(page);
         await autoScroll(page);
-        const desktopShot = await shoot(page);
-        const title = (await page.title()).trim();
-
         // Lấy link trước khi đóng trang
         const hrefs = depth < opts.maxDepth
           ? await page.$$eval("a[href]", (as) => as.map((a) => (a as HTMLAnchorElement).href))
           : [];
-
-        const mobileShot = mobile ? await captureMobile(mobile, finalUrl) : undefined;
-        await onPage({ url: finalUrl, title, depth, desktop: desktopShot, mobile: mobileShot });
-        captured++;
-        log(`  [${captured}/${opts.maxPages}] ${finalUrl}${mobile && !mobileShot ? " (mobile lỗi)" : ""}`);
-
+        // Lớp 2: trang con có cấu trúc giống một trang đã chụp cùng thư mục thì chỉ lấy link, không chụp.
+        const dir = sectionOf(finalUrl);
+        const fp = dir === "/" ? [] : ((await page.evaluate(PAGE_FINGERPRINT).catch(() => [])) as string[]);
+        const known = fingerprints.get(dir) ?? [];
+        const twin = fp.length >= MIN_BLOCKS && known.some((k) => similarity(k, fp) >= SAME_TEMPLATE);
+        if (!twin) {
+          const desktopShot = await shoot(page);
+          const title = (await page.title()).trim();
+          const mobileShot = mobile ? await captureMobile(mobile, finalUrl) : undefined;
+          await onPage({ url: finalUrl, title, depth, desktop: desktopShot, mobile: mobileShot });
+          captured++;
+          if (fp.length >= MIN_BLOCKS) fingerprints.set(dir, [...known, fp]);
+          log(`  [${captured}/${opts.maxPages}] ${finalUrl}${mobile && !mobileShot ? " (mobile lỗi)" : ""}`);
+        } else {
+          log(`  bỏ qua ${finalUrl} (cùng template với trang đã chụp trong ${dir})`);
+        }
         for (const href of hrefs) {
           const n = normalizeUrl(href, finalUrl);
           if (!n || seen.has(n) || !isCrawlable(n, host)) continue;
           // Trang cấp 1 (/about, /work) không giới hạn; trang con (/blog/x) tối đa maxPerSection mỗi thư mục.
+          // Lớp 1: mỗi template URL (/products/:slug, /blog/:slug...) chỉ lấy vài trang đại diện.
+          const tpl = templateOf(n);
+          if (tpl.limit !== null && (templates.get(tpl.sig) ?? 0) >= tpl.limit) continue;
           const sec = sectionOf(n);
           if (sec !== "/") {
             if ((perSection.get(sec) ?? 0) >= opts.maxPerSection) continue;
             perSection.set(sec, (perSection.get(sec) ?? 0) + 1);
           }
+          if (tpl.limit !== null) { templates.set(tpl.sig, (templates.get(tpl.sig) ?? 0) + 1); claimed.set(n, tpl.sig); }
           seen.add(n);
           queue.push({ url: n, depth: depth + 1 });
         }
       } catch (e) {
         log(`  lỗi ${url}: ${(e as Error).message.split("\n")[0]}`);
+        // Trang đại diện bị lỗi: trả chỗ để trang khác cùng template được thử.
+        const sig = claimed.get(url);
+        if (sig) templates.set(sig, Math.max(0, (templates.get(sig) ?? 1) - 1));
       } finally {
         await page.close();
       }

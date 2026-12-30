@@ -47,3 +47,5 @@ footer a { color: var(--fg); text-decoration: none; font-weight: 600; }
 .settings .check { justify-content: flex-start; align-items: flex-start; }
 .settings .check input { margin-top: 2px; }
 .settings .small { margin: 4px 0 0; }
+.row2 { display: flex; gap: 8px; }
+.row2 .btn { flex: 1; align-items: center; padding: 7px; }
