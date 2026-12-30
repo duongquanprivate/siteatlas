@@ -1,29 +1,22 @@
 import { redirect } from "next/navigation";
 import { createSessionClient, isAdmin } from "../../../lib/supabase-server";
-import Link from "next/link";
-import { logout } from "../actions";
+import Sidebar from "../../../components/admin/Sidebar";
+import "../admin.css";
 
 export const dynamic = "force-dynamic";
 
 // Kiểm tra lần hai ở server (ngoài middleware) trước khi render trang admin.
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createSessionClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const db = await createSessionClient();
+  const { data: { user } } = await db.auth.getUser();
   if (!isAdmin(user)) redirect("/admin/login");
+  const { count } = await db.from("pages").select("*", { count: "exact", head: true })
+    .eq("pool", "unqualified").not("screenshot_path", "is", null);
+
   return (
-    <div className="admin">
-      <header className="bar">
-        <strong>Siteatlas Admin</strong>
-        <nav className="adminnav">
-          <Link href="/admin">Tổng quan</Link>
-          <Link href="/admin/sites">Website</Link>
-          <Link href="/admin/pool">Duyệt ảnh</Link>
-          <Link href="/admin/integrations">Kết nối</Link>
-        </nav>
-        <span className="muted">{user!.email}</span>
-        <form action={logout}><button className="btn ghost">Đăng xuất</button></form>
-      </header>
-      <main className="wrap">{children}</main>
+    <div className="adm">
+      <Sidebar email={user!.email ?? ""} pending={count ?? 0} />
+      <main className="adm-main">{children}</main>
     </div>
   );
 }

@@ -12,11 +12,13 @@ export interface PageItem {
   site?: { id: number; title: string } | null;
 }
 
-export default function PageGrid({ pages, review = true }: { pages: PageItem[]; review?: boolean }) {
-  if (pages.length === 0) return <p className="muted">Chưa có trang nào.</p>;
+export default function PageGrid({ pages, review = true, showSite = true }: { pages: PageItem[]; review?: boolean; showSite?: boolean }) {
+  if (pages.length === 0) {
+    return <div className="adm-emptybox"><b>Không có ảnh nào ở đây</b><span>Chạy crawler hoặc simulator để thêm ảnh vào pool.</span></div>;
+  }
   return (
-    <div className="shots">
-      {pages.map((p) => <ReviewCard key={p.id} page={p} review={review} />)}
+    <div className="adm-grid">
+      {pages.map((p) => <ReviewCard key={p.id} page={p} review={review} showSite={showSite} />)}
     </div>
   );
 }

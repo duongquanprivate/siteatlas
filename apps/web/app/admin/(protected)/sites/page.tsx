@@ -1,59 +1,66 @@
 import Link from "next/link";
 import { createSessionClient } from "../../../../lib/supabase-server";
 import { fmtDate, STATUS_LABEL } from "../../../../lib/format";
+import PageHeader from "../../../../components/admin/PageHeader";
+import Tabs from "../../../../components/admin/Tabs";
+import Pager from "../../../../components/admin/Pager";
+import Status from "../../../../components/admin/Status";
+import Icon from "../../../../components/admin/Icon";
 
 export const metadata = { title: "Website · Siteatlas Admin" };
 const PAGE_SIZE = 50;
+const STATUSES = ["done", "crawling", "failed", "blocked", "pending"];
 
 export default async function SitesPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
-  const { status, page } = await searchParams;
+  const { status: raw, page } = await searchParams;
+  const status = raw && STATUSES.includes(raw) ? raw : "";
   const current = Math.max(1, Number(page) || 1);
   const db = await createSessionClient();
+
+  const counts = await Promise.all(["", ...STATUSES].map(async (s) => {
+    let q = db.from("sites").select("*", { count: "exact", head: true });
+    if (s) q = q.eq("crawl_status", s);
+    return [s, (await q).count ?? 0] as const;
+  }));
   let q = db.from("sites")
     .select("id, source, title, url, source_url, published_at, crawl_status, crawl_error, crawled_at, pages(count)", { count: "exact" })
     .order("published_at", { ascending: false, nullsFirst: false })
     .range((current - 1) * PAGE_SIZE, current * PAGE_SIZE - 1);
   if (status) q = q.eq("crawl_status", status);
   const { data, count } = await q;
-  const totalPages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
-  const qs = (p: number) => `?${new URLSearchParams({ ...(status ? { status } : {}), page: String(p) })}`;
+  const qs = (o: Record<string, string | number>) =>
+    "?" + new URLSearchParams(Object.entries({ status, ...o }).filter(([, v]) => v !== "" && String(v) !== "1").map(([k, v]) => [k, String(v)]));
 
   return (
     <>
-      <h1>Website <span className="muted">({count ?? 0})</span></h1>
-      <div className="filters">
-        {["", "done", "crawling", "failed", "blocked", "pending"].map((s) => (
-          <Link key={s} href={s ? `?status=${s}` : "?"} className={`chip ${status === s || (!status && !s) ? "on" : ""}`}>
-            {s ? STATUS_LABEL[s] : "Tất cả"}
-          </Link>
-        ))}
-      </div>
-      <table className="table">
-        <thead><tr><th>Website</th><th>Nguồn</th><th>Ngày đăng</th><th>Trang</th><th>Trạng thái</th><th>Crawl lúc</th></tr></thead>
-        <tbody>
-          {(data ?? []).map((s: any) => (
-            <tr key={s.id}>
-              <td>
-                <Link href={`/admin/sites/${s.id}`}><b>{s.title}</b></Link><br />
-                <a href={s.url} target="_blank" rel="noreferrer" className="muted small">{s.url}</a>
-              </td>
-              <td><a href={s.source_url} target="_blank" rel="noreferrer">{s.source}</a></td>
-              <td>{fmtDate(s.published_at)}</td>
-              <td>{s.pages?.[0]?.count ?? 0}</td>
-              <td><span className={`badge ${s.crawl_status}`} title={s.crawl_error ?? ""}>{STATUS_LABEL[s.crawl_status] ?? s.crawl_status}</span></td>
-              <td>{fmtDate(s.crawled_at)}</td>
-            </tr>
-          ))}
-          {!data?.length && <tr><td colSpan={6} className="muted">Chưa có website.</td></tr>}
-        </tbody>
-      </table>
-      {totalPages > 1 && (
-        <div className="pager">
-          {current > 1 && <Link href={qs(current - 1)}>← Trước</Link>}
-          <span className="muted">Trang {current}/{totalPages}</span>
-          {current < totalPages && <Link href={qs(current + 1)}>Sau →</Link>}
-        </div>
-      )}
+      <PageHeader title="Website" subtitle="Các website lấy từ Siteinspire và nhập tay, mới nhất trước." />
+      <Tabs items={counts.filter(([s, n]) => !s || n > 0 || s === status).map(([s, n]) => ({
+        href: s ? `?status=${s}` : "?", label: s ? STATUS_LABEL[s] : "Tất cả", count: n, on: s === status,
+      }))} />
+      <section className="adm-panel flush">
+        <table className="adm-table">
+          <thead><tr><th>Website</th><th>Nguồn</th><th>Ngày đăng</th><th className="num">Trang</th><th>Trạng thái</th><th>Crawl lúc</th></tr></thead>
+          <tbody>
+            {(data ?? []).map((s: any) => (
+              <tr key={s.id} className="click">
+                <td>
+                  <Link href={`/admin/sites/${s.id}`} className="adm-cell-site">
+                    <span className="adm-fav">{s.title.slice(0, 1).toUpperCase()}</span>
+                    <span><b>{s.title}</b><small>{new URL(s.url).hostname}</small></span>
+                  </Link>
+                </td>
+                <td><a href={s.source_url} target="_blank" rel="noreferrer" className="adm-chip">{s.source}<Icon name="external" size={11} /></a></td>
+                <td className="muted">{fmtDate(s.published_at)}</td>
+                <td className="num">{s.pages?.[0]?.count ?? 0}</td>
+                <td><Status value={s.crawl_status} title={s.crawl_error ?? ""} /></td>
+                <td className="muted">{fmtDate(s.crawled_at)}</td>
+              </tr>
+            ))}
+            {!data?.length && <tr><td colSpan={6} className="adm-empty">Không có website nào.</td></tr>}
+          </tbody>
+        </table>
+      </section>
+      <Pager current={current} total={Math.ceil((count ?? 0) / PAGE_SIZE)} href={(p) => qs({ page: p })} />
     </>
   );
 }

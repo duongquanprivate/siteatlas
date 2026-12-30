@@ -1,8 +1,10 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSessionClient } from "../../../../../lib/supabase-server";
-import { fmtDate, STATUS_LABEL } from "../../../../../lib/format";
+import { fmtDate } from "../../../../../lib/format";
 import PageGrid from "../../../../../components/PageGrid";
+import PageHeader from "../../../../../components/admin/PageHeader";
+import Status from "../../../../../components/admin/Status";
+import Icon from "../../../../../components/admin/Icon";
 
 export default async function SiteDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -12,18 +14,28 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
   const { data: pages } = await db.from("pages")
     .select("id, url, title, screenshot_path, mobile_path, pool, page_type, found_by")
     .eq("site_id", site.id).order("depth").order("id");
+  const list = pages ?? [];
+  const by = (p: string) => list.filter((x) => x.pool === p).length;
 
   return (
     <>
-      <p><Link href="/admin/sites" className="muted">← Website</Link></p>
-      <h1>{site.title}</h1>
-      <p className="muted">
-        <a href={site.url} target="_blank" rel="noreferrer">{site.url}</a> · <a href={site.source_url} target="_blank" rel="noreferrer">{site.source}</a>
-        {" · "}Đăng {fmtDate(site.published_at)} · <span className={`badge ${site.crawl_status}`}>{STATUS_LABEL[site.crawl_status]}</span>
-      </p>
-      {site.crawl_error && <p className="error">{site.crawl_error}</p>}
-      <h2>{pages?.length ?? 0} trang</h2>
-      <PageGrid pages={pages ?? []} />
+      <PageHeader
+        back={{ href: "/admin/sites", label: "Website" }}
+        title={site.title}
+        subtitle={<><Status value={site.crawl_status} /> · {new URL(site.url).hostname} · Đăng {fmtDate(site.published_at)}</>}
+        actions={<>
+          <a className="adm-btn" href={site.source_url} target="_blank" rel="noreferrer">{site.source}<Icon name="external" size={13} /></a>
+          <a className="adm-btn primary" href={site.url} target="_blank" rel="noreferrer">Mở website<Icon name="external" size={13} /></a>
+        </>}
+      />
+      {site.crawl_error && <p className="adm-alert err">{site.crawl_error}</p>}
+      <section className="adm-stats sm">
+        <div className="adm-stat"><span className="label">Tổng trang</span><b>{list.length}</b></div>
+        <div className="adm-stat"><span className="label">Chờ duyệt</span><b>{by("unqualified")}</b></div>
+        <div className="adm-stat"><span className="label">Đã duyệt</span><b>{by("qualified")}</b></div>
+        <div className="adm-stat"><span className="label">Đã loại</span><b>{by("rejected")}</b></div>
+      </section>
+      <PageGrid pages={list} showSite={false} />
     </>
   );
 }
