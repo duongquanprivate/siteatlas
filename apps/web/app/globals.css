@@ -74,3 +74,7 @@ a.card.stat:hover { border-color: #bbb; }
 .msg { margin:2px 0 0; font-size:12px; }
 .msg.ok { color:#1e6b34; }
 .msg.err { color:var(--err); }
+.integ { display:flex; flex-direction:column; gap:12px; max-width:720px; }
+.integ-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.integ .btns { display:flex; gap:8px; align-items:center; }
+.tools ul { margin:8px 0 0; padding-left:18px; font-size:13px; display:flex; flex-direction:column; gap:6px; }
