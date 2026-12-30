@@ -12,6 +12,8 @@ export const metadata = { title: "MCP · Siteatlas Admin" };
 
 const URL_ = `${process.env.SITE_URL ?? "https://markdao.site"}/api/mcp`;
 
+const ANALYST_URL = `${process.env.SITE_URL ?? "https://markdao.site"}/api/mcp/analyst`;
+const ANALYST_PROMPT = "Dùng Siteatlas Analyst: gọi list_work, lấy lần lượt từng việc bằng get_task, tự phân tích rồi nạp kết quả bằng submit_result. Làm tới khi hết việc hoặc làm được 10 việc.";
 const CLIENTS: { name: string; where: string; code: string }[] = [
   { name: "Kiro", where: "~/.kiro/settings/mcp.json (Cmd+Shift+P → Kiro: Open user MCP config)", code: JSON.stringify({ mcpServers: { siteatlas: { url: URL_ } } }, null, 2) },
   { name: "Cursor", where: "~/.cursor/mcp.json", code: JSON.stringify({ mcpServers: { siteatlas: { url: URL_ } } }, null, 2) },
@@ -89,6 +91,19 @@ export default async function McpPage() {
           Lần đầu kết nối, ứng dụng AI sẽ <b>mở trình duyệt</b> để bạn đăng nhập tài khoản admin và bấm <b>Cho phép</b>.
           Quyền chỉ đọc: AI thấy <b>{approved ?? 0} ảnh đã duyệt</b>, không sửa được gì.
         </p>
+      </section>
+      <h2 className="adm-h2">Giao việc phân tích cho AI bên ngoài</h2>
+      <section className="adm-panel adm-mcp-url">
+        <div>
+          <div className="adm-label">Địa chỉ MCP Analyst (ChatGPT, Claude, Kiro…)</div>
+          <CopyText text={ANALYST_URL} />
+        </div>
+        <p className="muted small">
+          AI bên ngoài nhận việc (<code>list_work</code> → <code>get_task</code>), tự phân tích bằng token của nó rồi nạp kết quả về (<code>submit_result</code>).
+          Loại việc: phân tích website, giọng văn thương hiệu, phân loại section. Kết quả ghi cùng chỗ với nút phân tích trong admin, phần người đã sửa tay không bị đè.
+          Khác với địa chỉ chỉ đọc ở trên: kết nối này <b>ghi được dữ liệu phân tích</b>. Cần chạy migration <code>0024_analyst_mcp.sql</code>.
+        </p>
+        <CopyText text={ANALYST_PROMPT} />
       </section>
       <h2 className="adm-h2">Cách AI chọn đúng ảnh</h2>
       <section className="adm-panel">

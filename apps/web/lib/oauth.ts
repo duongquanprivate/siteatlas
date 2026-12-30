@@ -8,6 +8,9 @@ export const CORS = {
 
 export const mcpResource = (origin: string) => `${origin}/api/mcp`;
 export const resourceMetadataUrl = (origin: string) => `${origin}/.well-known/oauth-protected-resource/api/mcp`;
+// MCP "analyst" (giao việc phân tích cho AI bên ngoài) là một resource riêng, cùng máy chủ xác thực.
+export const analystResource = (origin: string) => `${origin}/api/mcp/analyst`;
+export const analystMetadataUrl = (origin: string) => `${origin}/.well-known/oauth-protected-resource/api/mcp/analyst`;
 
 export function authServerMetadata(origin: string) {
   return {
