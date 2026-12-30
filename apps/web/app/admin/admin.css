@@ -266,3 +266,97 @@ a.adm-stat:hover { background: #fcfcfd; }
 .adm-faq[open] summary::after { content: "–"; }
 .adm-faq p { margin: 0; padding: 0 18px 14px; line-height: 1.55; }
 @media (max-width: 1000px) { .adm-ext-hero, .adm-steps, .adm-cols.eq { grid-template-columns: 1fr; } .adm-ext-popup { max-width: 300px; } }
+
+/* ===== Duyệt nhanh (tối ưu cảm ứng, Surface) ===== */
+.rv { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #111113; color: #f2f2f4;
+  font-size: 15px; -webkit-tap-highlight-color: transparent; user-select: none; touch-action: manipulation; }
+.rv button { font: inherit; color: inherit; touch-action: manipulation; }
+.rv .muted { color: #9a9aa3; }
+.rv-top { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 12px; border-bottom: 1px solid #24242a; flex: none; }
+.rv-iconbtn { display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 12px; background: transparent; color: #d6d6dc; text-decoration: none; cursor: pointer; }
+.rv-iconbtn:active { background: #26262c; }
+.rv-progress { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #b9b9c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-progress b { color: #fff; font-size: 17px; }
+.rv-bar { display: block; height: 4px; max-width: 320px; border-radius: 99px; background: #2a2a30; overflow: hidden; }
+.rv-bar i { display: block; height: 100%; background: #3ccf73; transition: width .3s; }
+.rv-seg { display: flex; padding: 4px; gap: 2px; border-radius: 12px; background: #1f1f24; }
+.rv-seg button { height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: #b9b9c2; font-weight: 600; cursor: pointer; }
+.rv-seg button.on { background: #f2f2f4; color: #111113; }
+.rv-sync { font-size: 12px; color: #77777f; min-width: 64px; text-align: right; }
+.rv-sync.busy { color: #f3c55b; }
+
+.rv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+.rv-stage { min-width: 0; min-height: 0; display: flex; gap: 12px; padding: 12px; }
+.rv-shot { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y pinch-zoom;
+  border-radius: 12px; background: #1b1b1f; scrollbar-width: thin; scrollbar-color: #3a3a42 transparent; }
+.rv-shot img { display: block; width: 100%; height: auto; -webkit-user-drag: none; pointer-events: none; }
+.rv-shot.desk { flex: 3.2; }
+.rv-shot.mob { flex: 1; min-width: 220px; max-width: 340px; padding: 14px; background: #19191d; }
+.v-mobile .rv-shot.mob { flex: none; width: min(420px, 100%); max-width: none; margin: 0 auto; }
+.rv-phone { border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 6px #2a2a30, 0 20px 40px rgba(0,0,0,.4); }
+
+.rv-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 18px; padding: 18px 18px 16px; border-left: 1px solid #24242a; background: #151518; }
+.rv-site { font-size: 20px; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; }
+.rv-path { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: #a9a9b2; text-decoration: none; word-break: break-all; min-height: 32px; }
+.rv-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.rv-flags span { padding: 4px 10px; border-radius: 99px; background: #24242a; color: #c9c9d1; font-size: 12px; font-weight: 600; }
+.rv-types { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.rv-label { font-size: 13px; font-weight: 600; color: #9a9aa3; text-transform: uppercase; letter-spacing: .04em; }
+.rv-label em { font-style: normal; text-transform: none; letter-spacing: 0; color: #3ccf73; font-weight: 500; }
+.rv-chips { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 4px; }
+.rv-chips button { min-height: 44px; padding: 0 14px; border: 1px solid #30303a; border-radius: 99px; background: #1d1d22; color: #dcdce2; font-size: 14px; font-weight: 550; cursor: pointer; }
+.rv-chips button:active { background: #2a2a31; }
+.rv-chips button.on { background: #f2f2f4; border-color: #f2f2f4; color: #111113; }
+
+.rv-actions { display: grid; grid-template-columns: 1fr 0.8fr 1.4fr; gap: 10px; flex: none; }
+.rv-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 84px; border: 0; border-radius: 16px;
+  font-size: 15px; font-weight: 700; cursor: pointer; transition: transform .08s, filter .08s; }
+.rv-act:active { transform: scale(.96); filter: brightness(.9); }
+.rv-act:disabled { opacity: .35; }
+.rv-act.no { background: #3a1a1c; color: #ff8a8f; }
+.rv-act.skip { background: #24242a; color: #d6d6dc; }
+.rv-act.ok { background: #1f9d55; color: #fff; }
+
+.rv-toast { position: fixed; left: 50%; bottom: 116px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 10px 10px 10px 18px;
+  border-radius: 14px; background: #f2f2f4; color: #111113; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,.45); z-index: 60; animation: rv-in .18s ease-out; }
+.rv-toast.err { background: #ffd9db; color: #8a1016; }
+.rv-toast button { height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: #111113; color: #fff !important; font-weight: 700; cursor: pointer; }
+@keyframes rv-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+.rv-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; }
+.rv-empty b { font-size: 22px; }
+.rv-empty-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.rv-btn { display: inline-flex; align-items: center; gap: 8px; height: 56px; padding: 0 22px; border: 0; border-radius: 14px; background: #24242a; color: #f2f2f4; font-weight: 700; text-decoration: none; cursor: pointer; }
+.rv-btn.ok { background: #1f9d55; }
+
+/* Dọc (Surface xoay dọc, ~912×1368) và màn hẹp: ảnh trên, bảng điều khiển dưới */
+@media (orientation: portrait), (max-width: 1000px) {
+  .rv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .rv-types, .rv-chips { min-width: 0; }
+  .rv-panel { border-left: 0; border-top: 1px solid #24242a; gap: 12px; padding: 12px 14px 14px; }
+  .rv-info { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .rv-site { font-size: 17px; }
+  .rv-path { margin: 0; }
+  .rv-flags { margin: 0; }
+  .rv-types { flex: none; }
+  .rv-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scrollbar-width: none; }
+  .rv-chips button { flex: none; }
+  .rv-act { height: 72px; }
+  .rv-toast { bottom: 300px; }
+  .rv-shot.mob { min-width: 180px; }
+}
+/* Bút / chuột: thêm hover nhẹ, không ảnh hưởng chạm */
+@media (hover: hover) and (pointer: fine) {
+  .rv-chips button:hover { border-color: #55555f; }
+  .rv-act.ok:hover { background: #22ad5e; }
+  .rv-act.no:hover { background: #4a2023; }
+}
+.adm-btn.lg { height: 40px; padding: 0 16px; font-size: 14px; }
+/* Màn cảm ứng: tăng vùng chạm trong lưới duyệt */
+@media (pointer: coarse) {
+  .adm-card-quick .q { height: 40px; padding: 0 14px; font-size: 13px; }
+  .adm-card-type select { height: 36px; font-size: 13px; }
+  .adm-tabs a { padding: 10px 14px; }
+  .adm-select, .adm-btn { height: 40px; }
+  .adm-link { padding: 11px 10px; }
+}

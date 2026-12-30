@@ -52,9 +52,15 @@ export default function ReviewCard({ page: p, review, showSite = true }: { page:
   return (
     <article className={`adm-card pool-${pool} ${pending ? "busy" : ""}`}>
       <div className="adm-card-media">
-        <a href={desk ? imageUrl(desk) : p.url} target="_blank" rel="noreferrer" className="desk" title="Mở ảnh desktop">
-          {desk ? <img src={imageUrl(desk)} alt={p.title ?? p.url} loading="lazy" /> : <div className="noimg">Chưa có ảnh</div>}
-        </a>
+        {review && pool === "unqualified" ? (
+          <Link href={`/admin/pool/review?start=${p.id}`} className="desk" title="Mở trong Duyệt nhanh">
+            {desk ? <img src={imageUrl(desk)} alt={p.title ?? p.url} loading="lazy" /> : <div className="noimg">Chưa có ảnh</div>}
+          </Link>
+        ) : (
+          <a href={desk ? imageUrl(desk) : p.url} target="_blank" rel="noreferrer" className="desk" title="Mở ảnh desktop">
+            {desk ? <img src={imageUrl(desk)} alt={p.title ?? p.url} loading="lazy" /> : <div className="noimg">Chưa có ảnh</div>}
+          </a>
+        )}
         {mob && (
           <a href={imageUrl(mob)} target="_blank" rel="noreferrer" className="mob" title="Mở ảnh mobile">
             <img src={imageUrl(mob)} alt="" loading="lazy" />

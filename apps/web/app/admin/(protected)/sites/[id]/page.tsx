@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSessionClient } from "../../../../../lib/supabase-server";
 import { fmtDate } from "../../../../../lib/format";
@@ -25,7 +26,8 @@ export default async function SiteDetail({ params }: { params: Promise<{ id: str
         subtitle={<><Status value={site.crawl_status} /> · {new URL(site.url).hostname} · Đăng {fmtDate(site.published_at)}</>}
         actions={<>
           <a className="adm-btn" href={site.source_url} target="_blank" rel="noreferrer">{site.source}<Icon name="external" size={13} /></a>
-          <a className="adm-btn primary" href={site.url} target="_blank" rel="noreferrer">Mở website<Icon name="external" size={13} /></a>
+          <a className="adm-btn" href={site.url} target="_blank" rel="noreferrer">Mở website<Icon name="external" size={13} /></a>
+          {by("unqualified") > 0 && <Link className="adm-btn primary" href={`/admin/pool/review?site=${site.id}`}>Duyệt nhanh · {by("unqualified")}</Link>}
         </>}
       />
       {site.crawl_error && <p className="adm-alert err">{site.crawl_error}</p>}
