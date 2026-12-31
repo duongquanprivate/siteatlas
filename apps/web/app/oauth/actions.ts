@@ -1,5 +1,5 @@
 "use server";
-import { createSessionClient, isAdmin } from "../../lib/supabase-server";
+import { createSessionClient } from "../../lib/supabase-server";
 import { originFromHeaders } from "../../lib/origin";
 import { getSupabase } from "../../lib/supabase";
 
@@ -29,7 +29,7 @@ export async function approve(r: AuthRequest): Promise<ConsentResult> {
     await checkClient(r);
     const db = await createSessionClient();
     const { data: { user } } = await db.auth.getUser();
-    if (!isAdmin(user)) return { ok: false, error: "Tài khoản này không có quyền dùng MCP." };
+    if (!user) return { ok: false, error: "Phiên đăng nhập đã hết hạn. Đăng nhập lại." };
     const { data: code, error } = await db.rpc("oauth_create_code", {
       p_client_id: r.client_id, p_redirect_uri: r.redirect_uri, p_challenge: r.code_challenge, p_scope: r.scope ?? "mcp",
     });

@@ -59,6 +59,8 @@ export default async function Home() {
           <Link href="/explore">Khám phá</Link>
           <a href="#how">Cách hoạt động</a>
           <a href="#mcp">MCP</a>
+          <Link href="/login">Đăng nhập</Link>
+          <Link href="/signup">Tạo tài khoản</Link>
         </nav>
         <span className="lp-live"><i />{sites.toLocaleString("vi-VN")} website · {shots.length} màn hình đã duyệt</span>
       </header>

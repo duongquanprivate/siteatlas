@@ -54,7 +54,7 @@ async function handle(m: Msg) {
   }
 }
 
-/** Bắt buộc Bearer token do Siteatlas cấp qua OAuth. Không có/không hợp lệ → 401 để client mở trình duyệt đăng nhập. */
+/** Bắt buộc Bearer token: OAuth access token hoặc khoá MCP cá nhân do Siteatlas cấp. Không có/không hợp lệ → 401 để client mở trình duyệt đăng nhập. */
 async function authorize(req: NextRequest): Promise<NextResponse | null> {
   const meta = resourceMetadataUrl(publicOrigin(req));
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
@@ -64,9 +64,14 @@ async function authorize(req: NextRequest): Promise<NextResponse | null> {
       headers: { ...CORS, "WWW-Authenticate": `Bearer resource_metadata="${meta}", error="${error}", error_description="${description}"` },
     });
   if (!token) return deny("invalid_request", "Authorization needed");
-  const { data, error } = await getSupabase().rpc("oauth_validate", { p_access: token });
+  // Nhận cả khoá MCP (sa_key_...) lẫn OAuth access token; người dùng thường bị giới hạn lượt gọi mỗi ngày
+  const { data, error } = await getSupabase().rpc("mcp_authenticate", { p_token: token });
   if (error) return NextResponse.json({ error: "server_error" }, { status: 500, headers: CORS });
-  if (!data?.length) return deny("invalid_token", "Token expired or revoked");
+  const r = data?.[0] as { o_ok: boolean; o_reason: string | null } | undefined;
+  if (r?.o_reason === "rate_limited") {
+    return NextResponse.json({ error: "rate_limited", error_description: "Daily MCP call limit reached. Try again tomorrow." }, { status: 429, headers: { ...CORS, "Retry-After": "3600" } });
+  }
+  if (!r?.o_ok) return deny("invalid_token", "Token or key is invalid, expired or revoked");
   return null;
 }
 

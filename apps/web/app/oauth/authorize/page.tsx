@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createSessionClient, isAdmin } from "../../../lib/supabase-server";
+import { createSessionClient } from "../../../lib/supabase-server";
 import { getSupabase } from "../../../lib/supabase";
-import { logout } from "../../admin/actions";
 import Consent from "./Consent";
 import "../../admin/admin.css";
 import "../oauth.css";
@@ -39,20 +38,8 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
   const { data: { user } } = await db.auth.getUser();
   if (!user) {
     const here = `/oauth/authorize?${new URLSearchParams(sp as Record<string, string>)}`;
-    redirect(`/admin/login?next=${encodeURIComponent(here)}`);
+    redirect(`/login?next=${encodeURIComponent(here)}`);
   }
-  if (!isAdmin(user)) {
-    return (
-      <Shell>
-        <div className="oa-card">
-          <h1>Tài khoản không có quyền</h1>
-          <p className="muted"><b>{user.email}</b> chưa được cấp quyền dùng MCP của Siteatlas.</p>
-          <form action={logout}><button className="adm-btn">Đăng nhập tài khoản khác</button></form>
-        </div>
-      </Shell>
-    );
-  }
-
   return (
     <Shell>
       <Consent clientName={client.client_name} email={user.email ?? ""}

@@ -48,7 +48,7 @@ export default function Consent({ req, clientName, email }: { req: AuthRequest; 
         <button type="button" className="adm-btn" disabled={pending} onClick={() => go(false)}>Từ chối</button>
         <button type="button" className="adm-btn primary" disabled={pending} onClick={() => go(true)}>{pending ? "Đang kết nối…" : "Cho phép"}</button>
       </div>
-      <p className="muted small">Bạn có thể ngắt kết nối bất cứ lúc nào trong Admin → MCP cho AI.</p>
+      <p className="muted small">Bạn có thể ngắt kết nối bất cứ lúc nào trong Tài khoản → Khoá MCP & kết nối.</p>
     </div>
   );
 }

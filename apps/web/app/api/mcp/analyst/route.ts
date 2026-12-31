@@ -59,9 +59,9 @@ async function authorize(req: NextRequest): Promise<{ token: string; client: str
       headers: { ...CORS, "WWW-Authenticate": `Bearer resource_metadata="${meta}", error="${error}", error_description="${description}"` },
     });
   if (!token) return deny("invalid_request", "Authorization needed");
-  const { data, error } = await getSupabase().rpc("oauth_validate", { p_access: token });
+  const { data, error } = await getSupabase().rpc("oauth_validate_admin", { p_access: token });
   if (error) return NextResponse.json({ error: "server_error" }, { status: 500, headers: CORS });
-  if (!data?.length) return deny("invalid_token", "Token expired or revoked");
+  if (!data?.length) return deny("invalid_token", "Token expired, revoked or not an admin token");
   return { token, client: data[0].client_name ?? "MCP client" };
 }
 export async function POST(req: NextRequest) {
